@@ -97,3 +97,12 @@ class ExtractedPage(_FrozenModel):
     raster_images: tuple[RasterImageMetadata, ...]
     vector_drawings: tuple[VectorDrawingMetadata, ...]
     warnings: tuple[ExtractionWarning, ...]
+
+
+class PageExtractionFailure(_FrozenModel):
+    """A page that could not be extracted during a multi-page run."""
+
+    source_filename: str = Field(min_length=1, description="Name of the source PDF file.")
+    page_number: int = Field(ge=1, description="1-based physical PDF page number.")
+    error_type: str = Field(min_length=1, description="Exception class name.")
+    message: str = Field(min_length=1, description="Human-readable failure detail.")

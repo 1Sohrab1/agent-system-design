@@ -35,3 +35,31 @@ class PageNumberOutOfRangeError(PdfExtractionError):
         super().__init__(
             f"Page number {page_number} is out of range; the PDF has {page_count} page(s)."
         )
+
+
+class OutputExistsError(PdfExtractionError):
+    """Raised when a result file already exists and resume was not requested."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(
+            f"Output file already exists: {path}. Pass resume=True to append missing pages."
+        )
+
+
+class OutputPathError(PdfExtractionError):
+    """Raised when an output path escapes the allowed output directory."""
+
+    def __init__(self, path: Path, output_dir: Path) -> None:
+        self.path = path
+        self.output_dir = output_dir
+        super().__init__(f"Output path '{path}' must be inside '{output_dir}'.")
+
+
+class OutputFormatError(PdfExtractionError):
+    """Raised when an existing result file cannot be used for resumption."""
+
+    def __init__(self, path: Path, detail: str) -> None:
+        self.path = path
+        self.detail = detail
+        super().__init__(f"Cannot use existing output '{path}': {detail}.")

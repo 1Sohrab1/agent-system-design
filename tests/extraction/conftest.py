@@ -46,6 +46,20 @@ def two_page_pdf(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def four_page_pdf(tmp_path: Path) -> Path:
+    def writer(page_number: int) -> PageWriter:
+        def write(page: pymupdf.Page) -> None:
+            page.insert_text((50, 60), f"Page {page_number} content")
+
+        return write
+
+    return build_pdf(
+        tmp_path / "four-pages.pdf",
+        [writer(number) for number in range(1, 5)],
+    )
+
+
+@pytest.fixture
 def text_pdf(tmp_path: Path) -> Path:
     def writer(page: pymupdf.Page) -> None:
         page.insert_text((50, 60), "Hello page one")

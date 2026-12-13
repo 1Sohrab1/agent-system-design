@@ -8,17 +8,20 @@ passages, and provide evidence-grounded answers.
 ## Current status
 
 Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
-single-page extraction module and its data contract are implemented.
+single-page extraction module, controlled multi-page extraction, and JSONL
+persistence are implemented.
 
 The repository currently provides:
 
 - A `src`-layout Python package.
 - Centralized Pydantic settings for OpenRouter and Ollama.
 - A single-page PDF extraction module built on PyMuPDF.
+- Controlled multi-page extraction with page ranges, explicit page lists,
+  failure isolation, and resumable JSONL output.
 - Tests for configuration and extraction behavior.
 - Development tooling configuration.
 
-Full-book PDF ingestion, chunking, RAG, embeddings, retrieval, agent loops, LLM
+Text cleaning, chunking, RAG, embeddings, retrieval, agent loops, LLM
 providers, API endpoints, and UI are **not implemented yet**.
 
 ## Technology stack
@@ -89,6 +92,7 @@ uv run pytest -q
 │       ├── errors.py
 │       ├── images.py
 │       ├── models.py
+│       ├── multipage.py
 │       ├── page.py
 │       ├── text.py
 │       └── vectors.py
