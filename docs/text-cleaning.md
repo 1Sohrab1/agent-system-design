@@ -223,3 +223,24 @@ read the textbook and do not use the network. Covered behavior includes:
 - Invalid, missing, unreadable, invalid-UTF-8, empty, and mixed-source input.
 - Empty cleaned JSONL rejection and invalid-UTF-8 cleaned JSONL rejection.
 - Raw input file immutability.
+Development and Validation
+Before submitting changes to the text-cleaning module, run the project's quality checks from the repository root.
+Install Dependencies
+Synchronize the project dependencies, including development tools:
+uv sync --all-groups
+Run Quality Checks
+Check the source code for linting issues:
+uv run ruff check src tests
+Verify code formatting:
+uv run ruff format --check src tests
+Run static type checking:
+uv run mypy --strict src
+Run the test suite:
+uv run pytest -q
+All checks should pass before submitting a pull request.
+Contribution Guidelines
+Keep changes focused and consistent with the existing architecture.
+Add or update tests when modifying cleaning behavior.
+Preserve the original extraction data and source PDF.
+Do not commit generated data, temporary files, or environment secrets.
+Document any changes that affect the cleaning pipeline or its public behavior.
