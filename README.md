@@ -7,17 +7,19 @@ passages, and provide evidence-grounded answers.
 
 ## Current status
 
-Phase 01: project foundation and configuration only.
+Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
+single-page extraction module and its data contract are implemented.
 
 The repository currently provides:
 
 - A `src`-layout Python package.
 - Centralized Pydantic settings for OpenRouter and Ollama.
-- Tests for configuration behavior.
+- A single-page PDF extraction module built on PyMuPDF.
+- Tests for configuration and extraction behavior.
 - Development tooling configuration.
 
-RAG, PDF ingestion, embeddings, retrieval, agent loops, LLM providers, API
-endpoints, and UI are **not implemented yet**.
+Full-book PDF ingestion, chunking, RAG, embeddings, retrieval, agent loops, LLM
+providers, API endpoints, and UI are **not implemented yet**.
 
 ## Technology stack
 
@@ -79,9 +81,17 @@ uv run pytest -q
 .
 ├── src/study_agent/
 │   ├── __init__.py
-│   └── config/
+│   ├── config/
+│   │   ├── __init__.py
+│   │   └── settings.py
+│   └── extraction/
 │       ├── __init__.py
-│       └── settings.py
+│       ├── errors.py
+│       ├── images.py
+│       ├── models.py
+│       ├── page.py
+│       ├── text.py
+│       └── vectors.py
 ├── tests/
 ├── data/
 │   ├── raw/
