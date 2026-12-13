@@ -8,8 +8,8 @@ passages, and provide evidence-grounded answers.
 ## Current status
 
 Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
-single-page extraction module, controlled multi-page extraction, and JSONL
-persistence are implemented.
+single-page extraction module, controlled multi-page extraction, JSONL
+persistence, and a deterministic text-cleaning layer are implemented.
 
 The repository currently provides:
 
@@ -18,11 +18,13 @@ The repository currently provides:
 - A single-page PDF extraction module built on PyMuPDF.
 - Controlled multi-page extraction with page ranges, explicit page lists,
   failure isolation, and resumable JSONL output.
-- Tests for configuration and extraction behavior.
+- A conservative text-cleaning layer with ligature and Persian character
+  normalization, repeated-footer detection, and warning reporting.
+- Tests for configuration, extraction, and cleaning behavior.
 - Development tooling configuration.
 
-Text cleaning, chunking, RAG, embeddings, retrieval, agent loops, LLM
-providers, API endpoints, and UI are **not implemented yet**.
+Chunking, RAG, embeddings, retrieval, agent loops, LLM providers, API
+endpoints, and UI are **not implemented yet**.
 
 ## Technology stack
 
@@ -87,6 +89,13 @@ uv run pytest -q
 │   ├── config/
 │   │   ├── __init__.py
 │   │   └── settings.py
+│   ├── cleaning/
+│   │   ├── __init__.py
+│   │   ├── errors.py
+│   │   ├── furniture.py
+│   │   ├── models.py
+│   │   ├── normalize.py
+│   │   └── pipeline.py
 │   └── extraction/
 │       ├── __init__.py
 │       ├── errors.py
