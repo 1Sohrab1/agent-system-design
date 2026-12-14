@@ -9,7 +9,8 @@ passages, and provide evidence-grounded answers.
 
 Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
 single-page extraction module, controlled multi-page extraction, JSONL
-persistence, and a deterministic text-cleaning layer are implemented.
+persistence, a deterministic text-cleaning layer, and a structure-aware text
+chunking layer are implemented.
 
 The repository currently provides:
 
@@ -20,10 +21,13 @@ The repository currently provides:
   failure isolation, and resumable JSONL output.
 - A conservative text-cleaning layer with ligature and Persian character
   normalization, repeated-footer detection, and warning reporting.
-- Tests for configuration, extraction, and cleaning behavior.
+- A deterministic, structure-aware chunking layer with character limits,
+  bounded prose overlap, running-header exclusion, and exact source
+  provenance.
+- Tests for configuration, extraction, cleaning, and chunking behavior.
 - Development tooling configuration.
 
-Chunking, RAG, embeddings, retrieval, agent loops, LLM providers, API
+Embeddings, vector storage, retrieval, RAG, agent loops, LLM providers, API
 endpoints, and UI are **not implemented yet**.
 
 ## Technology stack
@@ -96,6 +100,13 @@ uv run pytest -q
 │   │   ├── models.py
 │   │   ├── normalize.py
 │   │   └── pipeline.py
+│   ├── chunking/
+│   │   ├── __init__.py
+│   │   ├── errors.py
+│   │   ├── models.py
+│   │   ├── pipeline.py
+│   │   ├── splitter.py
+│   │   └── structure.py
 │   └── extraction/
 │       ├── __init__.py
 │       ├── errors.py
