@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from array import array
 from typing import Any
 
 import pytest
@@ -98,6 +99,31 @@ def test_vector_rejects_non_numeric_values(value: object) -> None:
         EmbeddingVector([0.0, value])
 
 
+@pytest.mark.parametrize("value", [10**400, -(10**400)])
+def test_vector_rejects_huge_integer_values(value: int) -> None:
+    with pytest.raises(ValidationError, match="must be finite"):
+        EmbeddingVector([0.0, value])
+
+
+@pytest.mark.parametrize(
+    "value",
+    [b"ab", bytearray(b"ab"), memoryview(b"ab")],
+)
+def test_vector_rejects_binary_like_sequences(value: object) -> None:
+    with pytest.raises(ValidationError, match="sequence of numbers"):
+        EmbeddingVector(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [array("f", [0.25, -0.5, 1.5]), array("i", [1, -2, 3])],
+)
+def test_vector_accepts_numeric_array_sequences(value: array[float] | array[int]) -> None:
+    vector = EmbeddingVector(value)
+
+    assert vector.root == tuple(float(item) for item in value)
+
+
 def test_vector_is_immutable() -> None:
     vector = EmbeddingVector([0.1])
 
@@ -119,6 +145,18 @@ def test_batch_preserves_response_order_and_indexes() -> None:
 
     assert batch.indexes == (1, 0)
     assert [vector.root[0] for vector in batch.vectors] == [0.1, 0.4]
+
+
+def test_batch_is_immutable() -> None:
+    batch = EmbeddingBatch(
+        returned_model=_MODEL,
+        dimensions=1,
+        vectors=(EmbeddingVector([0.1]),),
+        indexes=(0,),
+    )
+
+    with pytest.raises(ValidationError):
+        batch.dimensions = 2
 
 
 def test_batch_round_trips_through_json() -> None:
@@ -223,6 +261,64 @@ def test_batch_rejects_out_of_range_index() -> None:
 
 
 @pytest.mark.parametrize(
+    "indexes",
+    [
+        (True, 0),
+        (0.0, 1.0),
+        ("0", "1"),
+    ],
+)
+def test_batch_rejects_non_integer_indexes(indexes: tuple[object, ...]) -> None:
+    with pytest.raises(ValidationError):
+        EmbeddingBatch(
+            returned_model=_MODEL,
+            dimensions=2,
+            vectors=(
+                EmbeddingVector([0.1, 0.2]),
+                EmbeddingVector([0.3, 0.4]),
+            ),
+            indexes=indexes,
+        )
+
+
+@pytest.mark.parametrize("dimensions", [True, 2.0, "2"])
+def test_batch_rejects_non_integer_dimensions(dimensions: object) -> None:
+    with pytest.raises(ValidationError):
+        EmbeddingBatch(
+            returned_model=_MODEL,
+            dimensions=dimensions,
+            vectors=(EmbeddingVector([0.1, 0.2]),),
+            indexes=(0,),
+        )
+
+
+def test_batch_accepts_json_integer_fields() -> None:
+    payload = {
+        "returned_model": _MODEL,
+        "dimensions": 2,
+        "vectors": [[0.1, 0.2], [0.3, 0.4]],
+        "indexes": [1, 0],
+    }
+
+    batch = EmbeddingBatch.model_validate_json(json.dumps(payload))
+
+    assert batch.dimensions == 2
+    assert batch.indexes == (1, 0)
+
+
+def test_batch_rejects_json_boolean_indexes() -> None:
+    payload = {
+        "returned_model": _MODEL,
+        "dimensions": 2,
+        "vectors": [[0.1, 0.2], [0.3, 0.4]],
+        "indexes": [True, 0],
+    }
+
+    with pytest.raises(ValidationError):
+        EmbeddingBatch.model_validate_json(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
     "usage",
     [
         {"prompt_tokens": -1},
@@ -232,6 +328,44 @@ def test_batch_rejects_out_of_range_index() -> None:
 def test_usage_rejects_negative_tokens(usage: dict[str, int]) -> None:
     with pytest.raises(ValidationError):
         EmbeddingUsage(**usage)
+
+
+@pytest.mark.parametrize("field", ["prompt_tokens", "total_tokens"])
+@pytest.mark.parametrize("tokens", [True, 1.0, "1"])
+def test_usage_rejects_non_integer_tokens(field: str, tokens: object) -> None:
+    with pytest.raises(ValidationError):
+        EmbeddingUsage(**{field: tokens})
+
+
+def test_usage_accepts_equal_or_greater_total_tokens() -> None:
+    assert EmbeddingUsage(prompt_tokens=10, total_tokens=10).total_tokens == 10
+    assert EmbeddingUsage(prompt_tokens=10, total_tokens=12).total_tokens == 12
+
+
+def test_usage_rejects_total_tokens_less_than_prompt_tokens() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="total_tokens must be greater than or equal to prompt_tokens",
+    ):
+        EmbeddingUsage(prompt_tokens=10, total_tokens=9)
+
+
+@pytest.mark.parametrize(
+    ("prompt_tokens", "total_tokens"),
+    [
+        (None, None),
+        (10, None),
+        (None, 10),
+    ],
+)
+def test_usage_allows_missing_token_fields(
+    prompt_tokens: int | None,
+    total_tokens: int | None,
+) -> None:
+    usage = EmbeddingUsage(prompt_tokens=prompt_tokens, total_tokens=total_tokens)
+
+    assert usage.prompt_tokens == prompt_tokens
+    assert usage.total_tokens == total_tokens
 
 
 def test_record_round_trips_and_preserves_metadata() -> None:
@@ -310,6 +444,45 @@ def test_record_rejects_invalid_sha256(field: str, value: str) -> None:
 def test_record_rejects_negative_indexes_and_counts(overrides: dict[str, int]) -> None:
     with pytest.raises(ValidationError):
         _record(**overrides)
+
+
+@pytest.mark.parametrize("dimensions", [True, 3.0, "3"])
+def test_record_rejects_non_integer_dimensions(dimensions: object) -> None:
+    with pytest.raises(ValidationError):
+        _record(dimensions=dimensions)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "chunk_index",
+        "page_start",
+        "page_end",
+        "overlap_chars",
+        "chunk_char_count",
+        "input_chars",
+    ],
+)
+def test_record_rejects_boolean_integer_fields(field: str) -> None:
+    with pytest.raises(ValidationError):
+        _record(**{field: True})
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "chunk_index",
+        "page_start",
+        "page_end",
+        "overlap_chars",
+        "chunk_char_count",
+        "input_chars",
+    ],
+)
+@pytest.mark.parametrize("value", [3.0, "3"])
+def test_record_rejects_float_or_string_integer_fields(field: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        _record(**{field: value})
 
 
 def test_record_rejects_overlap_larger_than_chunk() -> None:

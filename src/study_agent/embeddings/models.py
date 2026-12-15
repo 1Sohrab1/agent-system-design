@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     RootModel,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -34,8 +35,10 @@ class _FrozenModel(BaseModel):
 class EmbeddingVector(RootModel[tuple[float, ...]]):
     """A non-empty, finite sequence of embedding values.
 
-    Values are stored as floats. Integers are accepted and converted, but
-    booleans, strings, nulls, NaN, and infinities are rejected.
+    Values are stored as floats. Integers are accepted and converted.
+    Booleans, strings, nulls, NaN, and infinities are rejected, as are raw
+    byte containers such as ``bytes``, ``bytearray``, and ``memoryview``.
+    Typed numeric sequences such as ``array.array`` are accepted.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -45,7 +48,9 @@ class EmbeddingVector(RootModel[tuple[float, ...]]):
     @field_validator("root", mode="before")
     @classmethod
     def _validate_values(cls, value: object) -> tuple[float, ...]:
-        if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+        if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(
+            value, Sequence
+        ):
             raise ValueError("embedding vector must be a sequence of numbers")
 
         values = tuple(value)
@@ -56,7 +61,10 @@ class EmbeddingVector(RootModel[tuple[float, ...]]):
         for item in values:
             if isinstance(item, bool) or not isinstance(item, (int, float)):
                 raise ValueError("embedding vector values must be numbers")
-            number = float(item)
+            try:
+                number = float(item)
+            except OverflowError as exc:
+                raise ValueError("embedding vector values must be finite") from exc
             if not math.isfinite(number):
                 raise ValueError("embedding vector values must be finite")
             normalized.append(number)
@@ -66,8 +74,18 @@ class EmbeddingVector(RootModel[tuple[float, ...]]):
 class EmbeddingUsage(_FrozenModel):
     """Optional token usage reported by an embedding provider."""
 
-    prompt_tokens: int | None = Field(default=None, ge=0)
-    total_tokens: int | None = Field(default=None, ge=0)
+    prompt_tokens: StrictInt | None = Field(default=None, ge=0)
+    total_tokens: StrictInt | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_token_totals(self) -> Self:
+        if (
+            self.prompt_tokens is not None
+            and self.total_tokens is not None
+            and self.total_tokens < self.prompt_tokens
+        ):
+            raise ValueError("total_tokens must be greater than or equal to prompt_tokens")
+        return self
 
 
 class EmbeddingBatch(_FrozenModel):
@@ -79,9 +97,9 @@ class EmbeddingBatch(_FrozenModel):
     """
 
     returned_model: str = Field(min_length=1)
-    dimensions: int = Field(gt=0)
+    dimensions: StrictInt = Field(gt=0)
     vectors: tuple[EmbeddingVector, ...] = Field(min_length=1)
-    indexes: tuple[int, ...] = Field(min_length=1)
+    indexes: tuple[StrictInt, ...] = Field(min_length=1)
     usage: EmbeddingUsage | None = None
 
     @model_validator(mode="after")
@@ -111,18 +129,18 @@ class EmbeddingRecord(_FrozenModel):
     provider: str = Field(min_length=1)
     requested_model: str = Field(min_length=1)
     returned_model: str = Field(min_length=1)
-    dimensions: int = Field(gt=0)
+    dimensions: StrictInt = Field(gt=0)
     chunk_id: str = Field(pattern=_SHA256_PATTERN)
-    chunk_index: int = Field(ge=0)
+    chunk_index: StrictInt = Field(ge=0)
     chunking_version: str = Field(min_length=1)
     source_filename: str = Field(min_length=1)
-    page_start: int = Field(ge=1)
-    page_end: int = Field(ge=1)
+    page_start: StrictInt = Field(ge=1)
+    page_end: StrictInt = Field(ge=1)
     content_kind: ChunkContentKind
     heading_path: tuple[str, ...]
-    overlap_chars: int = Field(ge=0)
-    chunk_char_count: int = Field(ge=1)
-    input_chars: int = Field(ge=1)
+    overlap_chars: StrictInt = Field(ge=0)
+    chunk_char_count: StrictInt = Field(ge=1)
+    input_chars: StrictInt = Field(ge=1)
     input_sha256: str = Field(pattern=_SHA256_PATTERN)
     vector: EmbeddingVector
 

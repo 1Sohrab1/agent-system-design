@@ -1,5 +1,6 @@
-"""Immutable embedding contracts and typed embedding failures."""
+"""Immutable embedding contracts, configuration, and typed embedding failures."""
 
+from study_agent.embeddings.config import EmbeddingConfig
 from study_agent.embeddings.errors import (
     EmbeddingConfigurationError,
     EmbeddingError,
@@ -18,6 +19,7 @@ from study_agent.embeddings.models import (
 
 __all__ = [
     "EmbeddingBatch",
+    "EmbeddingConfig",
     "EmbeddingConfigurationError",
     "EmbeddingError",
     "EmbeddingInputError",
