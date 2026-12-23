@@ -15,6 +15,7 @@ from study_agent.catalog import (
     ModelSelectionError,
     OpenRouterModelCatalogClient,
 )
+from study_agent.cli.embedding_commands import EmbeddingCommands
 from study_agent.cli.model_commands import (
     KIND_CHAT,
     KIND_EMBEDDING,
@@ -25,6 +26,12 @@ from study_agent.config.model_selection import (
     ModelSelectionStore,
 )
 from study_agent.config.settings import Settings, get_settings
+from study_agent.embeddings import (
+    EmbeddingError,
+    EmbeddingHttpTransport,
+    EmbeddingProvider,
+    OpenRouterEmbeddingProvider,
+)
 
 
 def _add_filter_options(parser: argparse.ArgumentParser) -> None:
@@ -86,6 +93,32 @@ def build_parser() -> argparse.ArgumentParser:
         "current",
         help="Show persisted model selections.",
     )
+
+    embeddings_parser = subparsers.add_parser(
+        "embeddings",
+        help="Generate embedding indexes from chunk JSONL files.",
+    )
+    embeddings_subparsers = embeddings_parser.add_subparsers(dest="embeddings_command")
+    generate_embeddings = embeddings_subparsers.add_parser(
+        "generate",
+        help="Embed validated chunks into a non-overwriting output file.",
+    )
+    generate_embeddings.add_argument(
+        "chunks_jsonl",
+        type=Path,
+        help="Path to the chunk JSONL file to embed.",
+    )
+    generate_embeddings.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional explicit output path for the embeddings JSONL file.",
+    )
+    generate_embeddings.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from an existing valid checkpoint.",
+    )
     return parser
 
 
@@ -94,6 +127,8 @@ def run_cli(
     *,
     settings: Settings | None = None,
     transport: HttpTransport | None = None,
+    embedding_transport: EmbeddingHttpTransport | None = None,
+    embedding_provider: EmbeddingProvider | None = None,
     store: ModelSelectionStore | None = None,
     input_fn: Callable[[str], str] = input,
     output: TextIO = sys.stdout,
@@ -103,7 +138,7 @@ def run_cli(
 
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command != "models":
+    if args.command not in {"models", "embeddings"}:
         parser.print_help(output)
         return 0
 
@@ -111,6 +146,26 @@ def run_cli(
     resolved_store = store if store is not None else ModelSelectionStore(args.selection_file)
 
     try:
+        if args.command == "embeddings":
+            if args.embeddings_command is None:
+                parser.print_help(output)
+                return 0
+            provider = (
+                embedding_provider
+                if embedding_provider is not None
+                else OpenRouterEmbeddingProvider.from_selection(
+                    resolved_settings,
+                    store=resolved_store,
+                    transport=embedding_transport,
+                )
+            )
+            embedding_commands = EmbeddingCommands(provider=provider, output=output)
+            return embedding_commands.generate(
+                args.chunks_jsonl,
+                output_path=args.output,
+                resume=args.resume,
+            )
+
         client = OpenRouterModelCatalogClient(
             resolved_settings.openrouter_base_url,
             resolved_settings.openrouter_api_key,
@@ -151,7 +206,12 @@ def run_cli(
                 free_only=args.free_only,
             )
         return commands.show_current()
-    except (ModelCatalogConfigurationError, ModelCatalogError, ModelSelectionError) as exc:
+    except (
+        EmbeddingError,
+        ModelCatalogConfigurationError,
+        ModelCatalogError,
+        ModelSelectionError,
+    ) as exc:
         print(f"Error: {exc}", file=error_output)
         return 1
     except (EOFError, KeyboardInterrupt):
