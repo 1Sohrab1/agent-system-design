@@ -16,13 +16,27 @@ from study_agent.embeddings.models import (
     EmbeddingUsage,
     EmbeddingVector,
 )
+from study_agent.embeddings.provider import (
+    EmbeddingProvider,
+    OpenRouterEmbeddingProvider,
+)
+from study_agent.embeddings.transport import (
+    MAX_RESPONSE_BYTES,
+    EmbeddingHttpResponse,
+    EmbeddingHttpTransport,
+    UrllibEmbeddingTransport,
+)
 
 __all__ = [
+    "MAX_RESPONSE_BYTES",
     "EmbeddingBatch",
     "EmbeddingConfig",
     "EmbeddingConfigurationError",
     "EmbeddingError",
+    "EmbeddingHttpResponse",
+    "EmbeddingHttpTransport",
     "EmbeddingInputError",
+    "EmbeddingProvider",
     "EmbeddingProviderError",
     "EmbeddingRecord",
     "EmbeddingResponseError",
@@ -30,4 +44,6 @@ __all__ = [
     "EmbeddingVector",
     "EmbeddingsOutputExistsError",
     "EmbeddingsOutputPathError",
+    "OpenRouterEmbeddingProvider",
+    "UrllibEmbeddingTransport",
 ]

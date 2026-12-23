@@ -10,8 +10,8 @@ passages, and provide evidence-grounded answers.
 Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
 single-page extraction module, controlled multi-page extraction, JSONL
 persistence, a deterministic text-cleaning layer, a structure-aware text
-chunking layer, embedding runtime configuration, and OpenRouter model catalog
-and selection support are implemented.
+chunking layer, embedding runtime configuration and an OpenRouter embedding
+provider, and OpenRouter model catalog and selection support are implemented.
 
 The repository currently provides:
 
@@ -29,11 +29,13 @@ The repository currently provides:
   with verified pricing-based free filtering.
 - A CLI for listing, searching, and selecting chat and embedding models, with
   selections persisted locally.
-- Tests for configuration, extraction, cleaning, chunking, catalog, selection,
-  and CLI behavior.
+- An OpenRouter embedding provider with batched, strictly validated requests,
+  bounded retries, and injectable HTTPS transport.
+- Tests for configuration, extraction, cleaning, chunking, embeddings, catalog,
+  selection, and CLI behavior.
 - Development tooling configuration.
 
-Embedding generation, vector storage, retrieval, RAG, agent loops, chat
+Embedding persistence, vector storage, retrieval, RAG, agent loops, chat
 completion, API endpoints, and a non-CLI UI are **not implemented yet**.
 
 ## Technology stack
@@ -110,6 +112,16 @@ Model selections are stored independently for chat and embedding in
 API keys. Changing the embedding model marks the selection as changed so a
 future embedding index can detect that it must be rebuilt.
 
+## Embedding provider
+
+`OpenRouterEmbeddingProvider` sends batched input to `POST /api/v1/embeddings`
+using `OPENROUTER_API_KEY` and `OPENROUTER_BASE_URL` from `Settings`. Create it
+with `OpenRouterEmbeddingProvider.from_selection(...)` to resolve the persisted
+embedding model id, or pass an explicit `model_id`. Requests validate batch and
+character limits, restore response order by index, reject malformed or
+incomplete responses, retry only transient failures with bounded backoff, and
+never expose credentials or raw provider error bodies.
+
 ## Tests and quality checks
 
 ```bash
@@ -139,6 +151,13 @@ uv run pytest -q
 │   │   ├── __init__.py
 │   │   ├── model_selection.py
 │   │   └── settings.py
+│   ├── embeddings/
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── errors.py
+│   │   ├── models.py
+│   │   ├── provider.py
+│   │   └── transport.py
 │   ├── cleaning/
 │   │   ├── __init__.py
 │   │   ├── errors.py
