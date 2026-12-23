@@ -7,6 +7,7 @@ from study_agent.embeddings.errors import (
     EmbeddingConfigurationError,
     EmbeddingError,
     EmbeddingInputError,
+    EmbeddingPersistenceError,
     EmbeddingProviderError,
     EmbeddingResponseError,
     EmbeddingsOutputExistsError,
@@ -17,6 +18,14 @@ from study_agent.embeddings.models import (
     EmbeddingRecord,
     EmbeddingUsage,
     EmbeddingVector,
+)
+from study_agent.embeddings.persistence import (
+    DEFAULT_EMBEDDINGS_DIR,
+    EmbeddingCheckpoint,
+    checkpoint_path_for,
+    default_embeddings_output_path,
+    publish_checkpoint,
+    read_embedding_records,
 )
 from study_agent.embeddings.pipeline import (
     embed_chunk_jsonl,
@@ -35,15 +44,18 @@ from study_agent.embeddings.transport import (
 from study_agent.embeddings.version import EMBEDDING_VERSION
 
 __all__ = [
+    "DEFAULT_EMBEDDINGS_DIR",
     "EMBEDDING_VERSION",
     "MAX_RESPONSE_BYTES",
     "EmbeddingBatch",
+    "EmbeddingCheckpoint",
     "EmbeddingConfig",
     "EmbeddingConfigurationError",
     "EmbeddingError",
     "EmbeddingHttpResponse",
     "EmbeddingHttpTransport",
     "EmbeddingInputError",
+    "EmbeddingPersistenceError",
     "EmbeddingProvider",
     "EmbeddingProviderError",
     "EmbeddingRecord",
@@ -54,9 +66,13 @@ __all__ = [
     "EmbeddingsOutputPathError",
     "OpenRouterEmbeddingProvider",
     "UrllibEmbeddingTransport",
+    "checkpoint_path_for",
     "compute_input_sha256",
+    "default_embeddings_output_path",
     "embed_chunk_jsonl",
     "embed_chunks",
     "plan_embedding_batches",
+    "publish_checkpoint",
     "read_embedding_chunks",
+    "read_embedding_records",
 ]

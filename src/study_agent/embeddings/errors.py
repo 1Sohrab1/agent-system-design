@@ -61,6 +61,15 @@ class EmbeddingResponseError(EmbeddingError):
         super().__init__(f"Invalid embedding response: {detail}.")
 
 
+class EmbeddingPersistenceError(EmbeddingError):
+    """Raised when embedding JSONL persistence fails or is invalid."""
+
+    def __init__(self, path: Path, detail: str) -> None:
+        self.path = path
+        self.detail = detail
+        super().__init__(f"Embedding persistence failed for '{path}': {detail}.")
+
+
 class EmbeddingsOutputExistsError(EmbeddingError):
     """Raised when the embedding output already exists."""
 

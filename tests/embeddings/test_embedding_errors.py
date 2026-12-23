@@ -8,6 +8,7 @@ from study_agent.embeddings import (
     EmbeddingConfigurationError,
     EmbeddingError,
     EmbeddingInputError,
+    EmbeddingPersistenceError,
     EmbeddingProviderError,
     EmbeddingResponseError,
     EmbeddingsOutputExistsError,
@@ -20,6 +21,7 @@ from study_agent.embeddings import (
     [
         EmbeddingInputError,
         EmbeddingConfigurationError,
+        EmbeddingPersistenceError,
         EmbeddingProviderError,
         EmbeddingResponseError,
         EmbeddingsOutputExistsError,
@@ -81,6 +83,16 @@ def test_response_error_is_descriptive() -> None:
 
     assert error.detail == "missing embedding for index 2"
     assert "missing embedding for index 2" in str(error)
+
+
+def test_persistence_error_exposes_path_and_detail(tmp_path: Path) -> None:
+    path = tmp_path / "book.embeddings.jsonl.partial"
+    error = EmbeddingPersistenceError(path, "line 1 is not a valid embedding record")
+
+    assert error.path == path
+    assert error.detail == "line 1 is not a valid embedding record"
+    assert str(path) in str(error)
+    assert "line 1 is not a valid embedding record" in str(error)
 
 
 def test_output_exists_error_exposes_path(tmp_path: Path) -> None:
