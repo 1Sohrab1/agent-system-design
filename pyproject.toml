@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Foundation for a Persian Digital Design Tutor."
 readme = "README.md"
 requires-python = ">=3.11"
+scripts = { study-agent = "study_agent.cli.main:main" }
 dependencies = [
     "pydantic-settings>=2.4.0,<3.0.0",
     "pymupdf>=2.2,<3.0.0",

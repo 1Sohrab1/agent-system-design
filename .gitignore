@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Local application configuration (model selections, never secrets)
+.study-agent/
+
 # Python
 __pycache__/
 *.py[cod]

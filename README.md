@@ -9,13 +9,14 @@ passages, and provide evidence-grounded answers.
 
 Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
 single-page extraction module, controlled multi-page extraction, JSONL
-persistence, a deterministic text-cleaning layer, and a structure-aware text
-chunking layer are implemented.
+persistence, a deterministic text-cleaning layer, a structure-aware text
+chunking layer, embedding runtime configuration, and OpenRouter model catalog
+and selection support are implemented.
 
 The repository currently provides:
 
 - A `src`-layout Python package.
-- Centralized Pydantic settings for OpenRouter and Ollama.
+- Centralized Pydantic settings for OpenRouter connection configuration.
 - A single-page PDF extraction module built on PyMuPDF.
 - Controlled multi-page extraction with page ranges, explicit page lists,
   failure isolation, and resumable JSONL output.
@@ -24,11 +25,16 @@ The repository currently provides:
 - A deterministic, structure-aware chunking layer with character limits,
   bounded prose overlap, running-header exclusion, and exact source
   provenance.
-- Tests for configuration, extraction, cleaning, and chunking behavior.
+- An OpenRouter model catalog client for separate chat and embedding catalogs,
+  with verified pricing-based free filtering.
+- A CLI for listing, searching, and selecting chat and embedding models, with
+  selections persisted locally.
+- Tests for configuration, extraction, cleaning, chunking, catalog, selection,
+  and CLI behavior.
 - Development tooling configuration.
 
-Embeddings, vector storage, retrieval, RAG, agent loops, LLM providers, API
-endpoints, and UI are **not implemented yet**.
+Embedding generation, vector storage, retrieval, RAG, agent loops, chat
+completion, API endpoints, and a non-CLI UI are **not implemented yet**.
 
 ## Technology stack
 
@@ -63,17 +69,46 @@ Supported variables:
 |---|---|---|---|
 | `OPENROUTER_API_KEY` | OpenRouter API key | Optional | No default; unset until configured |
 | `OPENROUTER_BASE_URL` | OpenRouter API base URL | Default | `https://openrouter.ai/api/v1` |
-| `OPENROUTER_EMBEDDING_MODEL` | OpenRouter embedding model | Optional | No default model selected; unset until configured |
-| `OLLAMA_BASE_URL` | Ollama server URL | Default | `http://localhost:11434` |
-| `OLLAMA_MODEL` | Ollama generation model | Optional | No default model selected; unset until configured |
 | `STUDY_AGENT_DATA_DIR` | Data root directory | Default | `data` |
 
-Default values are applied automatically when the variable is absent. Optional
-values have no default and remain unset; configure them explicitly after
-selecting the required credentials or models.
+Default values are applied automatically when the variable is absent. Model
+IDs are **not** environment variables; select them through the CLI. The API
+key is optional at configuration load time; it is only required by features
+that actually call OpenRouter.
 
-The API key is optional at configuration load time; it is only required by
-features that actually call OpenRouter.
+## Model catalog and CLI
+
+All model access uses OpenRouter; Ollama and local model execution are not
+used. The CLI separates the chat catalog (`GET /api/v1/models`) from the
+embedding catalog (`GET /api/v1/embeddings/models`). Catalog requests are only
+made when a user runs a listing or selection command.
+
+```bash
+uv run study-agent models                            # interactive menu
+uv run study-agent models list-chat
+uv run study-agent models list-embeddings --search openai
+uv run study-agent models list-chat --free-only
+uv run study-agent models select-chat
+uv run study-agent models select-embedding
+uv run study-agent models current
+```
+
+`--search` filters by model id, name, or provider. `--free-only` uses reported
+pricing only: a model is considered free only when all provided base pricing
+components are zero and the required pricing fields are present. Missing
+pricing is shown as unknown, base charges such as request or reasoning prevent
+free classification, and conditional `pricing.overrides` arrays are validated
+separately and shown as conditional when they can add charges. Explicit
+`:free` variants are labeled, but pricing metadata still governs classification.
+Malformed individual catalog entries are skipped and reported as sanitized
+warnings rather than corrupting the catalog. HTTP 403 responses are reported as
+access denied without retrying or exposing response bodies, headers, or keys.
+
+Model selections are stored independently for chat and embedding in
+`.study-agent/model_selection.json` (ignored by Git; override with
+`--selection-file PATH` before the `models` subcommand). The file never stores
+API keys. Changing the embedding model marks the selection as changed so a
+future embedding index can detect that it must be rebuilt.
 
 ## Tests and quality checks
 
@@ -90,8 +125,19 @@ uv run pytest -q
 .
 ├── src/study_agent/
 │   ├── __init__.py
+│   ├── __main__.py
+│   ├── catalog/
+│   │   ├── __init__.py
+│   │   ├── client.py
+│   │   ├── errors.py
+│   │   └── models.py
+│   ├── cli/
+│   │   ├── __init__.py
+│   │   ├── main.py
+│   │   └── model_commands.py
 │   ├── config/
 │   │   ├── __init__.py
+│   │   ├── model_selection.py
 │   │   └── settings.py
 │   ├── cleaning/
 │   │   ├── __init__.py

@@ -40,24 +40,6 @@ class Settings(BaseSettings):
         validation_alias="OPENROUTER_BASE_URL",
         description="Base URL for the OpenRouter API.",
     )
-    openrouter_embedding_model: str | None = Field(
-        default=None,
-        validation_alias="OPENROUTER_EMBEDDING_MODEL",
-        description="OpenRouter model identifier used for text embeddings.",
-    )
-
-    # Ollama
-    ollama_base_url: str = Field(
-        default="http://localhost:11434",
-        validation_alias="OLLAMA_BASE_URL",
-        description="Base URL for the local Ollama server.",
-    )
-    ollama_model: str | None = Field(
-        default=None,
-        validation_alias="OLLAMA_MODEL",
-        description="Ollama model identifier used for generation.",
-    )
-
     # Application
     data_dir: Path = Field(
         default=Path("data"),
