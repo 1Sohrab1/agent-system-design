@@ -209,64 +209,78 @@ def chunk_jsonl(
     )
 
 
-def read_chunks(path: str | Path) -> tuple[Chunk, ...]:
-    """Read and validate a chunks JSONL file."""
+def parse_chunks_jsonl(
+    payload: str | bytes,
+    *,
+    source_path: str | Path,
+) -> tuple[Chunk, ...]:
+    """Parse and validate chunks from an in-memory JSONL snapshot."""
 
-    output_path = Path(path)
+    output_path = Path(source_path)
+    if isinstance(payload, bytes):
+        raw_lines: Sequence[str | bytes] = payload.split(b"\n")
+    elif isinstance(payload, str):
+        raw_lines = payload.split("\n")
+    else:
+        raise ChunkingInputError(output_path, "chunk JSONL content must be str or bytes")
+
     chunks: list[Chunk] = []
     seen_ids: set[str] = set()
     seen_indexes: set[int] = set()
 
-    try:
-        with output_path.open("r", encoding="utf-8") as handle:
-            for line_number, line in enumerate(handle, start=1):
-                if not line.strip():
-                    continue
-                try:
-                    chunk = Chunk.model_validate_json(line)
-                except ValidationError as exc:
-                    raise ChunkingInputError(
-                        output_path,
-                        f"line {line_number} is not a valid chunk record",
-                    ) from exc
-                if chunk.chunk_id in seen_ids:
-                    raise ChunkingInputError(
-                        output_path,
-                        f"duplicate chunk ID {chunk.chunk_id}",
-                    )
-                if chunk.chunk_index in seen_indexes:
-                    raise ChunkingInputError(
-                        output_path,
-                        f"duplicate chunk index {chunk.chunk_index}",
-                    )
-                if chunk.chunk_index != len(chunks):
-                    raise ChunkingInputError(
-                        output_path,
-                        f"chunk index {chunk.chunk_index} is out of sequence",
-                    )
-                if chunk.chunking_version != CHUNKING_VERSION:
-                    raise ChunkingInputError(
-                        output_path,
-                        f"unsupported chunking version {chunk.chunking_version!r}",
-                    )
-                expected_id = make_chunk_id(
-                    source_filename=chunk.source_filename,
-                    page_start=chunk.page_start,
-                    page_end=chunk.page_end,
-                    first_line_start=chunk.source_pages[0].line_start,
-                    text=chunk.text,
-                    chunking_version=chunk.chunking_version,
-                )
-                if chunk.chunk_id != expected_id:
-                    raise ChunkingInputError(
-                        output_path,
-                        f"chunk ID does not match its content on line {line_number}",
-                    )
-                seen_ids.add(chunk.chunk_id)
-                seen_indexes.add(chunk.chunk_index)
-                chunks.append(chunk)
-    except (OSError, UnicodeError) as exc:
-        raise ChunkingInputError(output_path, str(exc)) from exc
+    for line_number, raw_line in enumerate(raw_lines, start=1):
+        if isinstance(raw_line, bytes):
+            try:
+                line = raw_line.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ChunkingInputError(output_path, str(exc)) from exc
+        else:
+            line = raw_line
+        if not line.strip():
+            continue
+        try:
+            chunk = Chunk.model_validate_json(line)
+        except ValidationError as exc:
+            raise ChunkingInputError(
+                output_path,
+                f"line {line_number} is not a valid chunk record",
+            ) from exc
+        if chunk.chunk_id in seen_ids:
+            raise ChunkingInputError(
+                output_path,
+                f"duplicate chunk ID {chunk.chunk_id}",
+            )
+        if chunk.chunk_index in seen_indexes:
+            raise ChunkingInputError(
+                output_path,
+                f"duplicate chunk index {chunk.chunk_index}",
+            )
+        if chunk.chunk_index != len(chunks):
+            raise ChunkingInputError(
+                output_path,
+                f"chunk index {chunk.chunk_index} is out of sequence",
+            )
+        if chunk.chunking_version != CHUNKING_VERSION:
+            raise ChunkingInputError(
+                output_path,
+                f"unsupported chunking version {chunk.chunking_version!r}",
+            )
+        expected_id = make_chunk_id(
+            source_filename=chunk.source_filename,
+            page_start=chunk.page_start,
+            page_end=chunk.page_end,
+            first_line_start=chunk.source_pages[0].line_start,
+            text=chunk.text,
+            chunking_version=chunk.chunking_version,
+        )
+        if chunk.chunk_id != expected_id:
+            raise ChunkingInputError(
+                output_path,
+                f"chunk ID does not match its content on line {line_number}",
+            )
+        seen_ids.add(chunk.chunk_id)
+        seen_indexes.add(chunk.chunk_index)
+        chunks.append(chunk)
 
     if not chunks:
         raise ChunkingInputError(output_path, "input contains no chunk records")
@@ -274,6 +288,17 @@ def read_chunks(path: str | Path) -> tuple[Chunk, ...]:
     if len(source_names) != 1:
         raise ChunkingInputError(output_path, "chunks must share a single source_filename")
     return tuple(chunks)
+
+
+def read_chunks(path: str | Path) -> tuple[Chunk, ...]:
+    """Read and validate a chunks JSONL file from one byte snapshot."""
+
+    output_path = Path(path)
+    try:
+        payload = output_path.read_bytes()
+    except (OSError, UnicodeError) as exc:
+        raise ChunkingInputError(output_path, str(exc)) from exc
+    return parse_chunks_jsonl(payload, source_path=output_path)
 
 
 def _validate_pages(pages: Sequence[CleanedPage]) -> None:

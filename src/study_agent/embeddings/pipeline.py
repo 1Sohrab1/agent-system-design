@@ -10,15 +10,29 @@ from pydantic import ValidationError
 
 from study_agent.chunking.models import Chunk
 from study_agent.embeddings.batching import compute_input_sha256, plan_embedding_batches
-from study_agent.embeddings.chunk_input import read_embedding_chunks
+from study_agent.embeddings.chunk_input import (
+    EmbeddingChunkSnapshot,
+    read_embedding_chunk_snapshot,
+    read_embedding_chunks,
+    verify_embedding_chunk_snapshot,
+)
 from study_agent.embeddings.config import EmbeddingConfig
 from study_agent.embeddings.errors import (
     EmbeddingConfigurationError,
     EmbeddingError,
+    EmbeddingManifestError,
+    EmbeddingManifestExistsError,
+    EmbeddingManifestRecoveryRequiredError,
     EmbeddingPersistenceError,
     EmbeddingProviderError,
     EmbeddingResponseError,
     EmbeddingsOutputExistsError,
+)
+from study_agent.embeddings.manifest import (
+    build_embedding_manifest,
+    manifest_path_for,
+    record_chunk_provenance_mismatches,
+    write_embedding_manifest,
 )
 from study_agent.embeddings.models import EmbeddingBatch, EmbeddingRecord
 from study_agent.embeddings.persistence import (
@@ -39,6 +53,7 @@ class EmbeddingRun:
 
     input_path: Path
     output_path: Path
+    manifest_path: Path
     total_chunks: int
     newly_embedded_chunks: int
     resumed_chunks: int
@@ -121,27 +136,48 @@ def run_embedding_pipeline(
 ) -> EmbeddingRun:
     """Embed a chunk JSONL file into a validated, non-overwriting output.
 
-    A fresh run (``resume=False``) rejects an existing checkpoint and creates
-    one exclusively. A resumed run (``resume=True``) requires an existing
+    Input chunks and their file SHA-256 are taken from one byte snapshot and
+    the input file must remain unchanged before publication. A fresh run
+    (``resume=False``) rejects an existing checkpoint and creates one
+    exclusively. A resumed run (``resume=True``) requires an existing
     checkpoint and validates that it is a consistent prefix of the current
     input chunks before sending any pending chunks to the provider. Completed
     batches are appended and fsynced individually, so a provider failure keeps
-    the last valid checkpoint for later resume. The final checkpoint is
-    revalidated for complete, ordered, one-to-one input coverage and published
-    atomically without overwriting an existing output.
+    the last valid checkpoint for later resume.
+
+    If a published index is left without a manifest after a manifest
+    publication failure, calling again with ``resume=True`` validates the
+    published index against the current input snapshot and publishes the
+    missing manifest without provider requests or overwriting the index.
     """
 
-    chunks = read_embedding_chunks(input_path)
-    source_path = Path(input_path)
+    snapshot = read_embedding_chunk_snapshot(input_path)
+    chunks = snapshot.chunks
+    source_path = snapshot.path
     destination = (
         Path(output_path)
         if output_path is not None
         else default_embeddings_output_path(source_path, output_dir=output_dir)
     )
     checkpoint_path = checkpoint_path_for(destination)
+    manifest_destination = manifest_path_for(destination)
+    destination_exists = destination.exists() or destination.is_symlink()
+    manifest_exists = manifest_destination.exists() or manifest_destination.is_symlink()
 
-    if destination.exists() or destination.is_symlink():
+    if destination_exists:
+        if resume and not manifest_exists:
+            return _recover_published_embedding(
+                destination=destination,
+                manifest_destination=manifest_destination,
+                snapshot=snapshot,
+                config=config,
+                provider=provider,
+                requested_model=requested_model,
+                provider_name=provider_name,
+            )
         raise EmbeddingsOutputExistsError(destination)
+    if manifest_exists:
+        raise EmbeddingManifestExistsError(manifest_destination)
     if resume:
         if not checkpoint_path.exists():
             raise EmbeddingPersistenceError(
@@ -162,7 +198,7 @@ def run_embedding_pipeline(
 
     if resume:
         existing_records = read_embedding_records(checkpoint_path)
-        existing_dimensions = _validate_checkpoint_records(
+        existing_dimensions, _existing_returned_model = _validate_checkpoint_records(
             existing_records,
             chunks,
             checkpoint_path=checkpoint_path,
@@ -203,25 +239,98 @@ def run_embedding_pipeline(
             dimensions = batch_dimensions
 
     final_records = read_embedding_records(checkpoint_path)
-    final_dimensions = _validate_complete_checkpoint_records(
+    final_dimensions, final_returned_model = _validate_complete_checkpoint_records(
         final_records,
         chunks,
         checkpoint_path=checkpoint_path,
         resolved_provider=resolved_provider,
         resolved_model=resolved_model,
     )
+    manifest = build_embedding_manifest(
+        input_path=source_path,
+        input_sha256=snapshot.input_sha256,
+        chunks=chunks,
+        records=final_records,
+        config=config,
+    )
+    verify_embedding_chunk_snapshot(snapshot)
     published_path = publish_checkpoint(checkpoint_path, destination)
+    try:
+        write_embedding_manifest(manifest, manifest_destination)
+    except EmbeddingManifestError as exc:
+        raise EmbeddingManifestRecoveryRequiredError(
+            output_path=published_path,
+            manifest_path=manifest_destination,
+            detail=exc.detail,
+        ) from exc
     return EmbeddingRun(
         input_path=source_path,
         output_path=published_path,
+        manifest_path=manifest_destination,
         total_chunks=len(chunks),
         newly_embedded_chunks=newly_embedded_chunks,
         resumed_chunks=len(existing_records),
         request_count=request_count,
         provider=resolved_provider,
         requested_model=resolved_model,
-        returned_model=final_records[0].returned_model,
+        returned_model=final_returned_model,
         dimensions=final_dimensions,
+    )
+
+
+def _recover_published_embedding(
+    *,
+    destination: Path,
+    manifest_destination: Path,
+    snapshot: EmbeddingChunkSnapshot,
+    config: EmbeddingConfig | None,
+    provider: EmbeddingProvider,
+    requested_model: str | None,
+    provider_name: str | None,
+) -> EmbeddingRun:
+    """Publish the missing manifest for an already published valid index."""
+
+    resolved_model, resolved_provider = _resolve_provider_metadata(
+        provider,
+        requested_model=requested_model,
+        provider_name=provider_name,
+    )
+    records = read_embedding_records(destination)
+    dimensions, returned_model = _validate_complete_checkpoint_records(
+        records,
+        snapshot.chunks,
+        checkpoint_path=destination,
+        resolved_provider=resolved_provider,
+        resolved_model=resolved_model,
+    )
+    manifest = build_embedding_manifest(
+        input_path=snapshot.path,
+        input_sha256=snapshot.input_sha256,
+        chunks=snapshot.chunks,
+        records=records,
+        config=config,
+    )
+    verify_embedding_chunk_snapshot(snapshot)
+    try:
+        write_embedding_manifest(manifest, manifest_destination)
+    except EmbeddingManifestError as exc:
+        raise EmbeddingManifestRecoveryRequiredError(
+            output_path=destination,
+            manifest_path=manifest_destination,
+            detail=exc.detail,
+        ) from exc
+    return EmbeddingRun(
+        input_path=snapshot.path,
+        output_path=destination,
+        manifest_path=manifest_destination,
+        total_chunks=len(snapshot.chunks),
+        newly_embedded_chunks=0,
+        resumed_chunks=len(records),
+        request_count=0,
+        provider=resolved_provider,
+        requested_model=resolved_model,
+        returned_model=returned_model,
+        dimensions=dimensions,
     )
 
 
@@ -296,10 +405,11 @@ def _validate_checkpoint_records(
     checkpoint_path: Path,
     resolved_provider: str,
     resolved_model: str,
-) -> int | None:
+) -> tuple[int | None, str | None]:
     chunks_by_id = {chunk.chunk_id: chunk for chunk in chunks}
     seen_ids: set[str] = set()
     dimensions: int | None = None
+    returned_model: str | None = None
 
     for position, record in enumerate(records):
         if record.chunk_id in seen_ids:
@@ -325,7 +435,10 @@ def _validate_checkpoint_records(
             checkpoint_path=checkpoint_path,
             resolved_provider=resolved_provider,
             resolved_model=resolved_model,
+            expected_returned_model=returned_model,
         )
+        if returned_model is None:
+            returned_model = record.returned_model
         if dimensions is None:
             dimensions = record.dimensions
         elif record.dimensions != dimensions:
@@ -333,7 +446,7 @@ def _validate_checkpoint_records(
                 checkpoint_path,
                 "checkpoint records have inconsistent dimensions",
             )
-    return dimensions
+    return dimensions, returned_model
 
 
 def _validate_complete_checkpoint_records(
@@ -343,8 +456,8 @@ def _validate_complete_checkpoint_records(
     checkpoint_path: Path,
     resolved_provider: str,
     resolved_model: str,
-) -> int:
-    dimensions = _validate_checkpoint_records(
+) -> tuple[int, str]:
+    dimensions, returned_model = _validate_checkpoint_records(
         records,
         chunks,
         checkpoint_path=checkpoint_path,
@@ -356,12 +469,12 @@ def _validate_complete_checkpoint_records(
             checkpoint_path,
             "checkpoint must contain exactly one embedding record for every input chunk",
         )
-    if dimensions is None:
+    if dimensions is None or returned_model is None:
         raise EmbeddingPersistenceError(
             checkpoint_path,
             "checkpoint contains no embedding records",
         )
-    return dimensions
+    return dimensions, returned_model
 
 
 def _validate_record_against_chunk(
@@ -371,25 +484,14 @@ def _validate_record_against_chunk(
     checkpoint_path: Path,
     resolved_provider: str,
     resolved_model: str,
+    expected_returned_model: str | None,
 ) -> None:
-    checks: tuple[tuple[str, object, object], ...] = (
+    identity_checks: tuple[tuple[str, object, object], ...] = (
         ("embedding_version", record.embedding_version, EMBEDDING_VERSION),
         ("provider", record.provider, resolved_provider),
         ("requested_model", record.requested_model, resolved_model),
-        ("returned_model", record.returned_model, resolved_model),
-        ("chunk_index", record.chunk_index, chunk.chunk_index),
-        ("chunking_version", record.chunking_version, chunk.chunking_version),
-        ("source_filename", record.source_filename, chunk.source_filename),
-        ("page_start", record.page_start, chunk.page_start),
-        ("page_end", record.page_end, chunk.page_end),
-        ("content_kind", record.content_kind, chunk.content_kind),
-        ("heading_path", record.heading_path, chunk.heading_path),
-        ("overlap_chars", record.overlap_chars, chunk.overlap_chars),
-        ("chunk_char_count", record.chunk_char_count, chunk.char_count),
-        ("input_chars", record.input_chars, len(chunk.text)),
-        ("input_sha256", record.input_sha256, compute_input_sha256(chunk.text)),
     )
-    for field_name, actual, expected in checks:
+    for field_name, actual, expected in identity_checks:
         if actual == expected:
             continue
         if field_name == "embedding_version":
@@ -397,6 +499,19 @@ def _validate_record_against_chunk(
         else:
             detail = f"record for chunk {chunk.chunk_index} has a mismatched {field_name}"
         raise EmbeddingPersistenceError(checkpoint_path, detail)
+
+    if expected_returned_model is not None and record.returned_model != expected_returned_model:
+        raise EmbeddingPersistenceError(
+            checkpoint_path,
+            f"record for chunk {chunk.chunk_index} has a mismatched returned_model",
+        )
+
+    provenance_mismatches = record_chunk_provenance_mismatches(record, chunk)
+    if provenance_mismatches:
+        raise EmbeddingPersistenceError(
+            checkpoint_path,
+            f"record for chunk {chunk.chunk_index} has a mismatched {provenance_mismatches[0]}",
+        )
 
 
 def _resolve_provider_metadata(

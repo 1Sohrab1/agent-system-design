@@ -518,11 +518,6 @@ def test_resume_rejects_changed_provenance(
             id="requested-model",
         ),
         pytest.param(
-            {"returned_model": "other/model"},
-            "mismatched returned_model",
-            id="returned-model",
-        ),
-        pytest.param(
             {"embedding_version": "0"},
             "unsupported embedding_version",
             id="embedding-version",
@@ -544,6 +539,37 @@ def test_resume_rejects_changed_model_provider_or_version(
     provider = FakeProvider()
 
     with pytest.raises(EmbeddingPersistenceError, match=match):
+        run_embedding_pipeline(
+            input_path,
+            provider,
+            output_path=output_path,
+            resume=True,
+            config=_config(),
+        )
+
+    assert checkpoint.read_bytes() == before
+    assert provider.calls == []
+
+
+def test_resume_rejects_inconsistent_checkpoint_returned_models(tmp_path: Path) -> None:
+    chunks = (
+        _chunk("First chunk.", index=0),
+        _chunk("Second chunk.", index=1),
+    )
+    input_path = _write_chunk_file(tmp_path / "book.chunks.jsonl", chunks)
+    output_path = tmp_path / "book.embeddings.jsonl"
+    checkpoint = checkpoint_path_for(output_path)
+    _write_checkpoint(
+        checkpoint,
+        (
+            _record_for_chunk(chunks[0], requested_model=_MODEL, returned_model="returned/first"),
+            _record_for_chunk(chunks[1], requested_model=_MODEL, returned_model="returned/second"),
+        ),
+    )
+    before = checkpoint.read_bytes()
+    provider = FakeProvider()
+
+    with pytest.raises(EmbeddingPersistenceError, match="mismatched returned_model"):
         run_embedding_pipeline(
             input_path,
             provider,

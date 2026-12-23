@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,11 @@ from study_agent.chunking import (
     ChunkSourcePage,
 )
 from study_agent.chunking.splitter import CHUNKING_VERSION, make_chunk_id
-from study_agent.embeddings import EmbeddingInputError, read_embedding_chunks
+from study_agent.embeddings import (
+    EmbeddingInputError,
+    read_embedding_chunk_snapshot,
+    read_embedding_chunks,
+)
 
 
 def _source_page() -> ChunkSourcePage:
@@ -94,6 +99,26 @@ def test_read_embedding_chunks_preserves_record_order(tmp_path: Path) -> None:
 
     assert records == chunks
     assert [record.chunk_index for record in records] == [0, 1, 2]
+
+
+def test_read_embedding_chunk_snapshot_preserves_unicode_line_separators(
+    tmp_path: Path,
+) -> None:
+    chunks = (
+        _chunk("before\u2028middle\u0085after", index=0),
+        _chunk("second\u2028record\u0085end", index=1),
+    )
+    path = _write_chunks(tmp_path / "book.chunks.jsonl", chunks)
+    payload = path.read_bytes()
+    assert "\u2028".encode() in payload
+    assert "\u0085".encode() in payload
+
+    snapshot = read_embedding_chunk_snapshot(path)
+
+    assert snapshot.chunks == chunks
+    assert snapshot.chunks[0].text == "before\u2028middle\u0085after"
+    assert snapshot.chunks[1].text == "second\u2028record\u0085end"
+    assert snapshot.input_sha256 == hashlib.sha256(payload).hexdigest()
 
 
 def test_read_embedding_chunks_returns_immutable_tuple(tmp_path: Path) -> None:
@@ -353,14 +378,10 @@ def test_read_embedding_chunks_translates_read_oserror_safely(
         (_chunk("Synthetic chunk."),),
     )
 
-    def fail_read_chunks(_: Path) -> tuple[Chunk, ...]:
-        cause = PermissionError(13, "Permission denied", str(path))
-        raise ChunkingInputError(path, str(cause)) from cause
+    def fail_read_bytes(_self: Path) -> bytes:
+        raise PermissionError(13, "Permission denied", str(path))
 
-    monkeypatch.setattr(
-        "study_agent.embeddings.chunk_input.read_chunks",
-        fail_read_chunks,
-    )
+    monkeypatch.setattr(Path, "read_bytes", fail_read_bytes)
 
     with pytest.raises(EmbeddingInputError) as exc_info:
         read_embedding_chunks(path)
