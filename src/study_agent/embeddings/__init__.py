@@ -1,5 +1,6 @@
 """Immutable embedding contracts, configuration, and typed embedding failures."""
 
+from study_agent.embeddings.batching import compute_input_sha256, plan_embedding_batches
 from study_agent.embeddings.config import EmbeddingConfig
 from study_agent.embeddings.errors import (
     EmbeddingConfigurationError,
@@ -46,4 +47,6 @@ __all__ = [
     "EmbeddingsOutputPathError",
     "OpenRouterEmbeddingProvider",
     "UrllibEmbeddingTransport",
+    "compute_input_sha256",
+    "plan_embedding_batches",
 ]
