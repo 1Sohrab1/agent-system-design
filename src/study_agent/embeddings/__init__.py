@@ -18,6 +18,10 @@ from study_agent.embeddings.models import (
     EmbeddingUsage,
     EmbeddingVector,
 )
+from study_agent.embeddings.pipeline import (
+    embed_chunk_jsonl,
+    embed_chunks,
+)
 from study_agent.embeddings.provider import (
     EmbeddingProvider,
     OpenRouterEmbeddingProvider,
@@ -28,8 +32,10 @@ from study_agent.embeddings.transport import (
     EmbeddingHttpTransport,
     UrllibEmbeddingTransport,
 )
+from study_agent.embeddings.version import EMBEDDING_VERSION
 
 __all__ = [
+    "EMBEDDING_VERSION",
     "MAX_RESPONSE_BYTES",
     "EmbeddingBatch",
     "EmbeddingConfig",
@@ -49,6 +55,8 @@ __all__ = [
     "OpenRouterEmbeddingProvider",
     "UrllibEmbeddingTransport",
     "compute_input_sha256",
+    "embed_chunk_jsonl",
+    "embed_chunks",
     "plan_embedding_batches",
     "read_embedding_chunks",
 ]

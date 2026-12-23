@@ -151,6 +151,14 @@ def test_single_item_request_headers_payload_and_response() -> None:
     }
 
 
+def test_provider_identity_is_openrouter_and_read_only() -> None:
+    provider = _provider(FakeTransport())
+
+    assert provider.provider_name == "openrouter"
+    with pytest.raises(AttributeError):
+        provider.provider_name = "other"  # type: ignore[misc]
+
+
 def test_multi_item_batch_restores_input_order_using_response_indexes() -> None:
     transport = FakeTransport(
         outcomes=[

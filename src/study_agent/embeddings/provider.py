@@ -186,6 +186,10 @@ class OpenRouterEmbeddingProvider:
         return self._model_id
 
     @property
+    def provider_name(self) -> str:
+        return "openrouter"
+
+    @property
     def endpoint(self) -> str:
         return self._endpoint
 
