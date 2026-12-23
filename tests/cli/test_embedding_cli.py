@@ -10,6 +10,7 @@ import pytest
 from pydantic import SecretStr
 
 import study_agent.cli.embedding_commands as embedding_commands_module
+import study_agent.embeddings.pipeline as pipeline_module
 from study_agent.chunking import Chunk, ChunkContentKind, ChunkSourcePage
 from study_agent.chunking.splitter import CHUNKING_VERSION, make_chunk_id
 from study_agent.cli import build_parser, run_cli
@@ -19,11 +20,14 @@ from study_agent.embeddings import (
     EmbeddingBatch,
     EmbeddingCheckpoint,
     EmbeddingHttpResponse,
+    EmbeddingManifestError,
     EmbeddingProviderError,
     EmbeddingRecord,
     EmbeddingVector,
     checkpoint_path_for,
     compute_input_sha256,
+    manifest_path_for,
+    read_embedding_manifest,
     read_embedding_records,
     run_embedding_pipeline,
 )
@@ -666,3 +670,60 @@ def test_generate_provider_error_does_not_print_secrets_or_response_body(
     assert response_body_secret not in output
     assert not output_path.exists()
     assert len(transport.requests) == 1
+
+
+def test_generate_resume_recovers_manifest_after_publication_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chunk = _chunk("CLI recovery chunk text.", index=0)
+    input_path = _write_chunk_file(tmp_path / "book.chunks.jsonl", (chunk,))
+    output_path = tmp_path / "book.embeddings.jsonl"
+    manifest_path = manifest_path_for(output_path)
+    provider = FakeProvider(responses=[_batch([0.1, 0.2])])
+
+    def fail_manifest(*_: object) -> None:
+        raise EmbeddingManifestError(manifest_path, "synthetic manifest failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline_module, "write_embedding_manifest", fail_manifest)
+        status, output, errors = _run(
+            ["embeddings", "generate", str(input_path), "--output", str(output_path)],
+            embedding_provider=provider,
+        )
+
+    assert status == 1
+    assert output == ""
+    assert "manifest publication failed" in errors
+    assert "--resume" in errors
+    assert "Traceback" not in errors
+    assert output_path.is_file()
+    assert not manifest_path.exists()
+    assert not checkpoint_path_for(output_path).exists()
+    assert provider.calls == [("CLI recovery chunk text.",)]
+    published_bytes = output_path.read_bytes()
+
+    recovery_provider = FakeProvider()
+    status, output, errors = _run(
+        [
+            "embeddings",
+            "generate",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--resume",
+        ],
+        embedding_provider=recovery_provider,
+    )
+
+    assert status == 0
+    assert errors == ""
+    assert recovery_provider.calls == []
+    assert output_path.read_bytes() == published_bytes
+    assert manifest_path.is_file()
+    assert "Newly embedded chunks: 0" in output
+    assert "Resumed chunks: 1" in output
+    assert "Provider requests: 0" in output
+    manifest = read_embedding_manifest(manifest_path)
+    assert manifest.input_chunk_count == 1
+    assert manifest.record_count == 1

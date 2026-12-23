@@ -21,6 +21,7 @@ from study_agent.cli.model_commands import (
     KIND_EMBEDDING,
     ModelCommands,
 )
+from study_agent.cli.retrieval_commands import RetrievalCommands
 from study_agent.config.model_selection import (
     DEFAULT_MODEL_SELECTION_PATH,
     ModelSelectionStore,
@@ -32,6 +33,7 @@ from study_agent.embeddings import (
     EmbeddingProvider,
     OpenRouterEmbeddingProvider,
 )
+from study_agent.retrieval import RetrievalError
 
 
 def _add_filter_options(parser: argparse.ArgumentParser) -> None:
@@ -119,6 +121,71 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Resume from an existing valid checkpoint.",
     )
+    inspect_embeddings = embeddings_subparsers.add_parser(
+        "inspect",
+        help="Inspect validated embedding index and manifest metadata.",
+    )
+    inspect_embeddings.add_argument(
+        "index_path",
+        type=Path,
+        help="Path to the embeddings JSONL index to inspect.",
+    )
+    validate_embeddings = embeddings_subparsers.add_parser(
+        "validate",
+        help="Validate an embedding index against its manifest and chunk source.",
+    )
+    validate_embeddings.add_argument(
+        "index_path",
+        type=Path,
+        help="Path to the embeddings JSONL index to validate.",
+    )
+    validate_embeddings.add_argument(
+        "chunks_jsonl",
+        type=Path,
+        help="Path to the validated chunk JSONL source.",
+    )
+
+    retrieval_parser = subparsers.add_parser(
+        "retrieval",
+        help="Query a validated local embedding index.",
+    )
+    retrieval_subparsers = retrieval_parser.add_subparsers(dest="retrieval_command")
+    query_retrieval = retrieval_subparsers.add_parser(
+        "query",
+        help="Embed one query explicitly and retrieve ranked source evidence.",
+    )
+    query_retrieval.add_argument(
+        "index_path",
+        type=Path,
+        help="Path to the validated embeddings JSONL index.",
+    )
+    query_retrieval.add_argument(
+        "chunks_jsonl",
+        type=Path,
+        help="Path to the validated chunk JSONL source.",
+    )
+    query_retrieval.add_argument(
+        "query",
+        help="User query text to embed and retrieve evidence for.",
+    )
+    query_retrieval.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="Number of ranked evidence chunks to return.",
+    )
+    query_retrieval.add_argument(
+        "--minimum-similarity",
+        type=float,
+        default=None,
+        help="Inclusive minimum cosine similarity in [-1.0, 1.0].",
+    )
+    query_retrieval.add_argument(
+        "--max-evidence-count",
+        type=int,
+        default=None,
+        help="Absolute maximum number of evidence chunks for one query.",
+    )
     return parser
 
 
@@ -138,23 +205,31 @@ def run_cli(
 
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command not in {"models", "embeddings"}:
+    if args.command not in {"models", "embeddings", "retrieval"}:
         parser.print_help(output)
         return 0
 
-    resolved_settings = settings if settings is not None else get_settings()
     resolved_store = store if store is not None else ModelSelectionStore(args.selection_file)
+
+    def resolve_settings() -> Settings:
+        return settings if settings is not None else get_settings()
 
     try:
         if args.command == "embeddings":
             if args.embeddings_command is None:
                 parser.print_help(output)
                 return 0
+            if args.embeddings_command == "inspect":
+                embedding_commands = EmbeddingCommands(provider=None, output=output)
+                return embedding_commands.inspect(args.index_path)
+            if args.embeddings_command == "validate":
+                embedding_commands = EmbeddingCommands(provider=None, output=output)
+                return embedding_commands.validate(args.index_path, args.chunks_jsonl)
             provider = (
                 embedding_provider
                 if embedding_provider is not None
                 else OpenRouterEmbeddingProvider.from_selection(
-                    resolved_settings,
+                    resolve_settings(),
                     store=resolved_store,
                     transport=embedding_transport,
                 )
@@ -166,6 +241,30 @@ def run_cli(
                 resume=args.resume,
             )
 
+        if args.command == "retrieval":
+            if args.retrieval_command is None:
+                parser.print_help(output)
+                return 0
+            provider = (
+                embedding_provider
+                if embedding_provider is not None
+                else OpenRouterEmbeddingProvider.from_selection(
+                    resolve_settings(),
+                    store=resolved_store,
+                    transport=embedding_transport,
+                )
+            )
+            retrieval_commands = RetrievalCommands(provider=provider, output=output)
+            return retrieval_commands.query(
+                args.index_path,
+                args.chunks_jsonl,
+                args.query,
+                top_k=args.top_k,
+                minimum_similarity=args.minimum_similarity,
+                max_evidence_count=args.max_evidence_count,
+            )
+
+        resolved_settings = resolve_settings()
         client = OpenRouterModelCatalogClient(
             resolved_settings.openrouter_base_url,
             resolved_settings.openrouter_api_key,
@@ -208,6 +307,7 @@ def run_cli(
         return commands.show_current()
     except (
         EmbeddingError,
+        RetrievalError,
         ModelCatalogConfigurationError,
         ModelCatalogError,
         ModelSelectionError,
