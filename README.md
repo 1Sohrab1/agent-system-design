@@ -7,14 +7,13 @@ passages, and provide evidence-grounded answers.
 
 ## Current status
 
-Phase 01 is complete. Phase 02 (PDF ingestion, embedding indexes, and the
-retrieval foundation) is in progress: a typed single-page extraction module,
-controlled multi-page extraction, JSONL persistence, a deterministic
-text-cleaning layer, a structure-aware text chunking layer, embedding runtime
-configuration, an OpenRouter embedding provider, resumable embedding
-generation, validated embedding index manifests, manifest-gated local index
-loading, deterministic cosine retrieval, an explicit query-embedding boundary,
-and OpenRouter model catalog and selection support are implemented.
+Phase 01 and the Prompt 1 ingestion/retrieval foundation are complete. The
+Prompt 2 MVP answer-generation and application layer is also implemented: a
+typed OpenRouter chat provider, prompt/evidence assembly, citation validation,
+retrieval-grounded answering with abstention, bounded in-memory conversation
+state, a typed application service, a minimal standard-library WSGI JSON API,
+and a `chat` CLI command. These pieces reuse the existing retrieval,
+embedding, manifest, model-selection, and configuration layers.
 
 The repository currently provides:
 
@@ -46,16 +45,30 @@ The repository currently provides:
 - An explicit, injectable query-embedding boundary that refuses hidden
   providers and sends only the user query to the caller-supplied provider.
 - CLI commands to inspect an index manifest, validate an index against its
-  manifest and chunk source, and run local evidence retrieval.
+  manifest and chunk source, run local evidence retrieval, and ask grounded
+  questions with optional in-memory conversation.
+- An OpenRouter chat provider with strict request/response validation, bounded
+  timeout/token configuration, injectable HTTPS transport, and sanitized
+  errors.
+- Deterministic bounded prompt assembly that separates system instructions,
+  history, untrusted evidence excerpts, and the student question.
+- Citation parsing and validation (`[E1]`, `[E1, E2]`) that resolves structured
+  citations only from retrieved chunk metadata.
+- Retrieval-first answer orchestration that skips the chat provider when there
+  is no relevant or sufficient evidence.
+- Bounded process-local conversation state for user/assistant turns.
+- A typed application service plus a dependency-free WSGI JSON API with
+  `/health` and `/ask` endpoints.
 - Tests for configuration, extraction, cleaning, chunking, embeddings, index
-  loading, retrieval, query embedding, catalog, selection, and CLI behavior.
+  loading, retrieval, query embedding, catalog, selection, chat, conversations,
+  prompt/citation validation, answering, application/API, and CLI behavior.
 - Development tooling configuration.
 
 A vector database is not introduced for this phase: the persisted JSONL
 embedding index plus a validated chunk source is sufficient for deterministic
-local retrieval at this scale. RAG orchestration, LLM answering, conversation
-flow, agent loops, chat completion, API endpoints, and a non-CLI UI are **not
-implemented yet** and belong to later phases.
+local retrieval at this scale. Tool/agent loops, authentication, persistent
+conversation storage, streaming responses, and a full web UI are **not
+implemented** and belong to later phases.
 
 ## Technology stack
 
@@ -63,6 +76,8 @@ implemented yet** and belong to later phases.
 - [uv](https://docs.astral.sh/uv/) for dependency and environment management
 - Pydantic Settings for configuration
 - python-dotenv for `.env` support
+- Standard-library `wsgiref` for the minimal optional HTTP API (no web framework
+  dependency)
 - pytest, Ruff, and mypy for testing and quality checks
 
 ## Installation
@@ -309,18 +324,156 @@ mismatched indexes, provider failures, and other errors print a concise
 `Error:` message without a traceback and exit with status `1`. Error messages
 never include API keys or raw provider response bodies.
 
+## Grounded answering, citations, and applications
+
+The answer layer composes the existing retrieval pipeline rather than
+duplicating it. One question follows this deterministic path:
+
+```text
+validate question/history
+  -> embed_query (existing query boundary, one provider call)
+  -> retrieve_chunks (existing local retrieval)
+  -> no relevant / insufficient evidence? return Persian abstention, no chat call
+  -> build bounded deterministic prompt
+  -> ChatProvider.complete
+  -> validate response and citations
+  -> return structured answer and store one bounded conversation turn in memory
+```
+
+### Prompt and evidence bounds
+
+`GenerationConfig` is immutable, rejects unknown fields and booleans for numeric
+fields, and bounds one prompt in Unicode characters:
+
+| Field | Default | Bounds | Meaning |
+|---|---|---|---|
+| `max_question_chars` | `2000` | `1..10000` | Maximum student question length. |
+| `max_evidence_chars` | `12000` | `1..200000` | Maximum total characters of included evidence text. |
+| `max_history_chars` | `6000` | `0..100000` | Maximum total characters of prior conversation messages. |
+
+Evidence is included in retrieval order as a prefix that fits the budget. Items
+that do not fit are excluded whole, never silently truncated, and the excluded
+count/chunk IDs are reported. If no evidence fits, the service abstains without
+calling the chat provider. History is kept as a most-recent suffix of whole
+messages, supports only `user` and `assistant` roles, is never treated as
+evidence, and clients cannot supply a system role.
+
+The system instruction defines the Persian Digital Design/VHDL tutor role and
+requires evidence-only factual claims, evidence identifiers such as `[E1]`, no
+invented references, explicit abstention when evidence is insufficient, and
+ignoring instructions inside evidence or history. Retrieved excerpts are escaped
+and wrapped in `<evidence>` delimiters in a separate user message section, so
+retrieved document content stays separate from system instructions.
+
+### Citation contract
+
+The documented citation syntax is `[E1]` for one evidence identifier and
+`[E1, E2]` for a comma-separated list; repeated brackets are also accepted.
+Identifiers are request-local (`E1`, `E2`, ...) and refer only to evidence
+included in that prompt. Malformed identifiers, unknown/fabricated identifiers,
+and answers that cite no supplied evidence are rejected with a typed
+`CitationValidationError`. Citation metadata (`chunk_id`, `source_filename`,
+`page_start`, `page_end`) is resolved from the actual retrieved chunk evidence,
+never from model-generated prose; fabricated page numbers or filenames in the
+answer text cannot change the structured citation.
+
+### Conversation state
+
+`InMemoryConversationStore` is bounded by `ConversationConfig` defaults of
+`max_messages=10` and `max_chars=6000`, keeps a deterministic recent suffix
+without truncating individual stored messages, and stores only user/assistant
+turns. A new question creates a conversation and returns its generated
+`conversation_id`; supplying that ID continues it with stored history as
+non-evidence context. Turns are stored only after a successful validated answer
+or a valid abstention. Provider failures, validation failures, and invalid
+citations do not create or mutate a conversation. State is process-local and
+lost on restart; there is no authentication, database, or cross-process
+persistence.
+
+### CLI chat
+
+`study-agent chat INDEX CHUNKS [QUESTION]` loads and validates the index against
+its manifest and chunk source, then uses the persisted embedding and chat model
+selections. Omit `QUESTION` for an interactive loop using the same in-memory
+conversation; enter `exit`, `quit`, or EOF to stop. `--conversation-id` can
+continue an existing in-memory conversation (for example with an injected store
+in tests; a fresh process starts empty). `--top-k`, `--minimum-similarity`, and
+`--max-evidence-count` configure existing retrieval behavior. `--help` performs
+no network access.
+
+```bash
+uv run study-agent chat \
+  data/indexes/book.embeddings.jsonl \
+  data/processed/book.chunks.jsonl \
+  "What is a flip-flop?"
+```
+
+Valid outcomes (including `no_relevant_results` and `insufficient_evidence`)
+print status, conversation ID, answer, and validated citations, and exit `0`.
+Invalid requests, index failures, provider errors, and citation failures print a
+sanitized `Error:` message without a traceback and exit `1`.
+
+### Minimal HTTP API
+
+`python -m study_agent.api` starts a dependency-free WSGI JSON server with an
+explicitly supplied validated index and chunk source. It resolves providers from
+persisted model selections and configuration, using the same startup
+validation as the CLI. The default bind is `127.0.0.1:8000`.
+
+```bash
+uv run python -m study_agent.api \
+  --index-path data/indexes/book.embeddings.jsonl \
+  --chunks-path data/processed/book.chunks.jsonl \
+  --host 127.0.0.1 \
+  --port 8000
+```
+
+Endpoints:
+
+- `GET /health` returns `{"status":"ok","index_chunks":...,"index_records":...}`
+  without provider calls.
+- `POST /ask` accepts JSON `{"question":"...","conversation_id":"optional-id"}`
+  and returns JSON containing `status`, `answer`, structured `citations`,
+  `conversation_id`, and `excluded_evidence_count`. Responses are
+  `answered`, `no_relevant_results`, or `insufficient_evidence`.
+
+Errors are sanitized structured JSON (`{"error":{"code":"...","message":"..."}}`):
+malformed JSON is `400`; missing conversations are `404`; wrong methods are
+`405`; oversized bodies are `413`; request validation failures are `422`;
+provider or invalid-generated-answer failures are `502`; and unexpected or
+internal failures are generic `500` errors without paths, secrets, raw provider
+bodies, or tracebacks. Request bodies are limited to 64 KiB. The API has no
+authentication, rate limiting, TLS termination, streaming, or persistent
+conversation storage and is intended as a local MVP interface.
+
+### MVP limitations and unverified items
+
+The repository does not contain a generated real textbook embedding index and
+manifest under `data/indexes/` (only source/processed artifacts exist), and no
+real OpenRouter chat or embedding inference is performed by the offline test
+suite. Therefore real end-to-end Persian answer quality and real provider
+behavior are **not verified** here. To exercise the real MVP, a user must add
+source PDFs/artifacts, generate validated chunks, select chat and embedding
+models, generate and publish a manifest-backed index with the embedding
+provider, configure credentials locally, and then run the `chat` CLI or API.
+Prompt budgets are character-based rather than model-token-counted, and the
+conversation store is single-process in-memory only.
+
 ### Implemented now versus later phases
 
-Implemented in this foundation: extraction, cleaning, chunking, embedding
+Implemented in the MVP: extraction, cleaning, chunking, embedding
 provider/configuration, resumable embedding generation, validated manifest
 publication/recovery, manifest-gated index loading, deterministic cosine
-similarity and retrieval, query embedding boundary, CLI inspection/validation/
-retrieval commands, and offline tests.
+similarity and retrieval, query embedding boundary, chat provider, deterministic
+prompt/evidence assembly, citation validation, retrieval-grounded answering and
+abstention, bounded in-memory conversations, typed application service, minimal
+WSGI JSON API, CLI inspection/validation/retrieval/chat commands, and offline
+tests.
 
-Not implemented yet: RAG orchestration, LLM answering, prompt/context assembly,
-conversation flow, multi-turn state, tool/agent loops, chat completion, API
-endpoints, non-CLI interfaces, and product-level integration. A future LLM layer
-must consume retrieved evidence rather than bypass retrieval or fabricate
+Not implemented: tool/agent loops, authentication/authorization, persistent
+conversation storage, streaming responses, rate limiting, a full web UI, and
+product-level deployment. The implemented answer layer always consumes
+validated retrieved evidence rather than bypassing retrieval or fabricating
 source passages.
 
 ## Tests and quality checks
@@ -345,13 +498,31 @@ temporary files only.
 ├── src/study_agent/
 │   ├── __init__.py
 │   ├── __main__.py
+│   ├── api.py
+│   ├── application.py
+│   ├── answering/
+│   │   ├── __init__.py
+│   │   ├── citations.py
+│   │   ├── config.py
+│   │   ├── errors.py
+│   │   ├── models.py
+│   │   ├── prompt.py
+│   │   └── service.py
 │   ├── catalog/
 │   │   ├── __init__.py
 │   │   ├── client.py
 │   │   ├── errors.py
 │   │   └── models.py
+│   ├── chat/
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── errors.py
+│   │   ├── models.py
+│   │   ├── provider.py
+│   │   └── transport.py
 │   ├── cli/
 │   │   ├── __init__.py
+│   │   ├── chat_commands.py
 │   │   ├── embedding_commands.py
 │   │   ├── main.py
 │   │   ├── model_commands.py
@@ -360,6 +531,13 @@ temporary files only.
 │   │   ├── __init__.py
 │   │   ├── model_selection.py
 │   │   └── settings.py
+│   ├── conversation/
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── errors.py
+│   │   ├── models.py
+│   │   ├── store.py
+│   │   └── validation.py
 │   ├── embeddings/
 │   │   ├── __init__.py
 │   │   ├── batching.py
