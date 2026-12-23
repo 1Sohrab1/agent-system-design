@@ -20,23 +20,24 @@ class Settings(BaseSettings):
     )
 
     # Populated from the environment; a blank or missing key is rejected below.
-    gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = "gemini-3.8-flash"
+    openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_model: str = "openrouter/auto"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
     pdf_path: Path = Path("data/document.pdf")
 
-    @field_validator("gemini_api_key")
+    @field_validator("openrouter_api_key")
     @classmethod
     def _api_key_not_blank(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value().strip():
-            raise ValueError("GEMINI_API_KEY must not be empty")
+            raise ValueError("OPENROUTER_API_KEY must not be empty")
         return value
 
-    @field_validator("gemini_model")
+    @field_validator("openrouter_model")
     @classmethod
     def _model_not_blank(cls, value: str) -> str:
         stripped = value.strip()
         if not stripped:
-            raise ValueError("GEMINI_MODEL must not be empty")
+            raise ValueError("OPENROUTER_MODEL must not be empty")
         return stripped
 
 
@@ -47,6 +48,6 @@ def load_settings() -> Settings:
         return Settings()
     except ValidationError as error:
         raise ConfigurationError(
-            "پیکربندی نامعتبر است. لطفاً GEMINI_API_KEY را تنظیم کنید "
+            "پیکربندی نامعتبر است. لطفاً OPENROUTER_API_KEY را تنظیم کنید "
             "(فایل .env.example را به .env کپی کرده و مقدار واقعی کلید را وارد کنید)."
         ) from error

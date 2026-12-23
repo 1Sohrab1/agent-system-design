@@ -1,7 +1,6 @@
 """Application errors with Persian, user-safe messages and API error translation."""
 
 import httpx
-from google.genai import errors as genai_errors
 
 
 class AssistantError(Exception):
@@ -20,27 +19,32 @@ class PdfValidationError(AssistantError):
     """Raised when the source PDF is missing, empty, or not a valid PDF."""
 
 
-class GeminiServiceError(AssistantError):
-    """Raised when a Gemini API call fails or returns no usable answer."""
+class OpenRouterServiceError(AssistantError):
+    """Raised when an OpenRouter API call fails or returns no usable answer."""
 
 
-def translate_api_error(error: genai_errors.APIError | httpx.TransportError) -> str:
-    """Map a Gemini or transport failure to a Persian message safe for the UI."""
+def translate_api_error(error: httpx.HTTPStatusError | httpx.TransportError) -> str:
+    """Map an OpenRouter or transport failure to a Persian message safe for the UI."""
     if isinstance(error, httpx.TimeoutException):
-        return "زمان انتظار پاسخ از Gemini به پایان رسید. لطفاً دوباره تلاش کنید."
+        return "زمان انتظار پاسخ از OpenRouter به پایان رسید. لطفاً دوباره تلاش کنید."
     if isinstance(error, httpx.TransportError):
-        return "ارتباط با سرویس Gemini برقرار نشد. اتصال شبکه را بررسی کنید."
-    if isinstance(error, genai_errors.APIError):
-        code = error.code
-        if code in (401, 403):
-            return "کلید دسترسی GEMINI_API_KEY معتبر نیست یا مجوز کافی ندارد."
-        if code == 400:
-            return f"درخواست نامعتبر بود؛ GEMINI_API_KEY و GEMINI_MODEL را بررسی کنید. (کد {code})"
-        if code == 404:
-            return "مدل انتخاب‌شده در سرویس Gemini یافت نشد. متغیر GEMINI_MODEL را بررسی کنید."
-        if code == 429:
+        return "ارتباط با سرویس OpenRouter برقرار نشد. اتصال شبکه را بررسی کنید."
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        if status in (401, 403):
+            return "کلید دسترسی OPENROUTER_API_KEY معتبر نیست یا مجوز کافی ندارد."
+        if status == 400:
+            return (
+                "درخواست نامعتبر بود؛ OPENROUTER_API_KEY و OPENROUTER_MODEL را بررسی کنید. "
+                f"(کد {status})"
+            )
+        if status == 401:
+            return "کلید دسترسی OPENROUTER_API_KEY معتبر نیست."
+        if status == 404:
+            return "مدل انتخاب‌شده در OpenRouter یافت نشد. متغیر OPENROUTER_MODEL را بررسی کنید."
+        if status == 429:
             return "محدودیت نرخ درخواست (rate limit) رخ داد. اندکی بعد دوباره تلاش کنید."
-        if code >= 500:
-            return "سرویس Gemini موقتاً در دسترس نیست. اندکی بعد دوباره تلاش کنید."
-        return f"خطا در فراخوانی سرویس Gemini (کد {code})."
-    return "خطای غیرمنتظره هنگام فراخوانی سرویس Gemini."
+        if status >= 500:
+            return "سرویس OpenRouter موقتاً در دسترس نیست. اندکی بعد دوباره تلاش کنید."
+        return f"خطا در فراخوانی سرویس OpenRouter (کد {status})."
+    return "خطای غیرمنتظره هنگام فراخوانی سرویس OpenRouter."

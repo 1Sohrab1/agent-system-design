@@ -1,13 +1,13 @@
 [project]
 name = "persian-pdf-assistant"
 version = "0.1.0"
-description = "Minimal Persian chat assistant answering questions from a single fixed PDF using Gemini Flash"
+description = "Minimal Persian chat assistant answering questions from a single fixed PDF using OpenRouter"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "google-genai>=1.0",
     "httpx>=0.27",
     "pydantic-settings>=2.6",
+    "pypdf>=7.4.2",
     "streamlit>=1.40",
 ]
 

@@ -2,34 +2,34 @@
 
 import httpx
 import pytest
-from google.genai import errors as genai_errors
 
 from assistant.errors import translate_api_error
 
 
-def _api_error(code: int) -> genai_errors.APIError:
-    payload = {"error": {"message": "boom", "status": "SOME_STATUS"}}
-    return genai_errors.APIError(code, payload)
+def _http_error(status: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError("error", request=request, response=response)
 
 
 @pytest.mark.parametrize(
-    ("code", "fragment"),
+    ("status", "fragment"),
     [
-        (400, "GEMINI_API_KEY"),
-        (401, "GEMINI_API_KEY"),
-        (404, "GEMINI_MODEL"),
+        (400, "OPENROUTER_API_KEY"),
+        (401, "OPENROUTER_API_KEY"),
+        (404, "OPENROUTER_MODEL"),
         (429, "rate limit"),
         (503, "در دسترس نیست"),
     ],
 )
-def test_api_error_codes_map_to_persian_messages(code: int, fragment: str) -> None:
-    message = translate_api_error(_api_error(code))
+def test_http_error_codes_map_to_persian_messages(status: int, fragment: str) -> None:
+    message = translate_api_error(_http_error(status))
 
     assert fragment in message
 
 
-def test_unknown_code_includes_status_code() -> None:
-    message = translate_api_error(_api_error(418))
+def test_unknown_status_includes_status_code() -> None:
+    message = translate_api_error(_http_error(418))
 
     assert "418" in message
 

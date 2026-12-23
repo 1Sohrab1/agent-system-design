@@ -4,13 +4,13 @@ import logging
 from pathlib import Path
 from typing import cast
 
+import httpx
 import streamlit as st
-from google import genai
 
 from assistant.config import load_settings
-from assistant.document import UploadedDocument, upload_document, validate_pdf
+from assistant.document import UploadedDocument, extract_document_text, validate_pdf
 from assistant.errors import AssistantError
-from assistant.gemini import ChatMessage, ask_question, create_client
+from assistant.openrouter import ChatMessage, ask_question, create_client
 from assistant.ui import inject_styles, render_header
 
 logger = logging.getLogger(__name__)
@@ -22,15 +22,15 @@ st.set_page_config(
 
 
 @st.cache_resource(show_spinner=False)
-def _get_client(api_key: str) -> genai.Client:
-    """Return one cached Gemini client per application runtime."""
-    return create_client(api_key)
+def _get_client(api_key: str, base_url: str) -> httpx.Client:
+    """Return one cached OpenRouter client per application runtime."""
+    return create_client(api_key, base_url=base_url)
 
 
 @st.cache_resource(show_spinner=False)
-def _upload_pdf(path_str: str, mtime_ns: int, api_key: str) -> UploadedDocument:
-    """Upload the fixed PDF once per runtime; mtime_ns participates only in the cache key."""
-    return upload_document(_get_client(api_key), Path(path_str))
+def _extract_pdf(path_str: str, mtime_ns: int) -> UploadedDocument:
+    """Extract PDF text once per runtime; mtime_ns participates only in the cache key."""
+    return extract_document_text(Path(path_str))
 
 
 def _get_messages() -> list[ChatMessage]:
@@ -62,10 +62,9 @@ def main() -> None:
         st.error(error.message)
         st.stop()
 
-    api_key = settings.gemini_api_key.get_secret_value()
+    api_key = settings.openrouter_api_key.get_secret_value()
     try:
-        with st.spinner("در حال بارگذاری سند..."):
-            document = _upload_pdf(str(pdf_path), pdf_path.stat().st_mtime_ns, api_key)
+        document = _extract_pdf(str(pdf_path), pdf_path.stat().st_mtime_ns)
     except AssistantError as error:
         st.error(error.message)
         st.stop()
@@ -87,10 +86,9 @@ def main() -> None:
         try:
             with st.spinner("در حال نگارش پاسخ..."):
                 answer = ask_question(
-                    _get_client(api_key),
-                    model=settings.gemini_model,
-                    file_uri=document.uri,
-                    mime_type=document.mime_type,
+                    _get_client(api_key, settings.openrouter_base_url),
+                    model=settings.openrouter_model,
+                    document_text=document.text,
                     history=messages[:-1],
                     question=prompt,
                 )
