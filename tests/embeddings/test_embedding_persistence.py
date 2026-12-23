@@ -318,6 +318,63 @@ def test_read_rejects_non_regular_file(tmp_path: Path) -> None:
         read_embedding_records(fifo)
 
 
+def test_read_rejects_symlink_without_changing_target(tmp_path: Path) -> None:
+    target = tmp_path / "target.embeddings.jsonl"
+    target.write_text(_record(0).model_dump_json() + "\n", encoding="utf-8")
+    before = target.read_bytes()
+    link = tmp_path / "link.embeddings.jsonl"
+    link.symlink_to(target)
+
+    with pytest.raises(EmbeddingPersistenceError, match="symbolic link") as exc_info:
+        read_embedding_records(link)
+
+    assert exc_info.value.path == link
+    assert link.is_symlink()
+    assert target.read_bytes() == before
+
+
+def test_read_rejects_dangling_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "missing.embeddings.jsonl"
+    link = tmp_path / "dangling.embeddings.jsonl"
+    link.symlink_to(target)
+
+    with pytest.raises(EmbeddingPersistenceError, match="symbolic link") as exc_info:
+        read_embedding_records(link)
+
+    assert exc_info.value.path == link
+    assert link.is_symlink()
+    assert not target.exists()
+
+
+def test_open_rejects_symlink_without_changing_target(tmp_path: Path) -> None:
+    target = tmp_path / "target.embeddings.jsonl.partial"
+    with EmbeddingCheckpoint.create(target) as writer:
+        writer.append_batch([_record(0)])
+    before = target.read_bytes()
+    link = tmp_path / "link.embeddings.jsonl.partial"
+    link.symlink_to(target)
+
+    with pytest.raises(EmbeddingPersistenceError, match="symbolic link") as exc_info:
+        EmbeddingCheckpoint.open(link)
+
+    assert exc_info.value.path == link
+    assert link.is_symlink()
+    assert target.read_bytes() == before
+
+
+def test_open_rejects_dangling_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "missing.embeddings.jsonl.partial"
+    link = tmp_path / "dangling.embeddings.jsonl.partial"
+    link.symlink_to(target)
+
+    with pytest.raises(EmbeddingPersistenceError, match="symbolic link") as exc_info:
+        EmbeddingCheckpoint.open(link)
+
+    assert exc_info.value.path == link
+    assert link.is_symlink()
+    assert not target.exists()
+
+
 def test_read_rejects_unreadable_file_safely(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

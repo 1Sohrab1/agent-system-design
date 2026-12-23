@@ -28,8 +28,10 @@ from study_agent.embeddings.persistence import (
     read_embedding_records,
 )
 from study_agent.embeddings.pipeline import (
+    EmbeddingRun,
     embed_chunk_jsonl,
     embed_chunks,
+    run_embedding_pipeline,
 )
 from study_agent.embeddings.provider import (
     EmbeddingProvider,
@@ -60,6 +62,7 @@ __all__ = [
     "EmbeddingProviderError",
     "EmbeddingRecord",
     "EmbeddingResponseError",
+    "EmbeddingRun",
     "EmbeddingUsage",
     "EmbeddingVector",
     "EmbeddingsOutputExistsError",
@@ -75,4 +78,5 @@ __all__ = [
     "publish_checkpoint",
     "read_embedding_chunks",
     "read_embedding_records",
+    "run_embedding_pipeline",
 ]

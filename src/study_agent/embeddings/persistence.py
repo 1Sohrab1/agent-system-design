@@ -409,7 +409,7 @@ def _coerce_path(path: str | Path) -> Path:
 def _inspect_regular_file(path: str | Path) -> Path:
     file_path = _coerce_path(path)
     try:
-        path_stat = file_path.stat()
+        path_stat = file_path.lstat()
     except FileNotFoundError as exc:
         raise EmbeddingPersistenceError(
             file_path,
@@ -425,6 +425,11 @@ def _inspect_regular_file(path: str | Path) -> Path:
             file_path,
             f"cannot inspect path ({type(exc).__name__})",
         ) from exc
+    if stat.S_ISLNK(path_stat.st_mode):
+        raise EmbeddingPersistenceError(
+            file_path,
+            "path must not be a symbolic link",
+        )
     if stat.S_ISDIR(path_stat.st_mode):
         raise EmbeddingPersistenceError(
             file_path,
