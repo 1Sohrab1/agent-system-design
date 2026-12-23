@@ -8,6 +8,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TextIO
 
+from study_agent.answering import AnsweringError
+from study_agent.application import StudyAgentApplication
 from study_agent.catalog import (
     HttpTransport,
     ModelCatalogConfigurationError,
@@ -15,23 +17,30 @@ from study_agent.catalog import (
     ModelSelectionError,
     OpenRouterModelCatalogClient,
 )
+from study_agent.chat import ChatError, ChatHttpTransport, ChatProvider, OpenRouterChatProvider
+from study_agent.cli.chat_commands import ChatCommands
 from study_agent.cli.embedding_commands import EmbeddingCommands
 from study_agent.cli.model_commands import (
     KIND_CHAT,
     KIND_EMBEDDING,
     ModelCommands,
 )
-from study_agent.cli.retrieval_commands import RetrievalCommands
+from study_agent.cli.retrieval_commands import RetrievalCommands, build_retrieval_config
 from study_agent.config.model_selection import (
     DEFAULT_MODEL_SELECTION_PATH,
     ModelSelectionStore,
 )
 from study_agent.config.settings import Settings, get_settings
+from study_agent.conversation import (
+    ConversationError,
+    ConversationStore,
+)
 from study_agent.embeddings import (
     EmbeddingError,
     EmbeddingHttpTransport,
     EmbeddingProvider,
     OpenRouterEmbeddingProvider,
+    load_embedding_index,
 )
 from study_agent.retrieval import RetrievalError
 
@@ -186,6 +195,50 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Absolute maximum number of evidence chunks for one query.",
     )
+
+    chat_parser = subparsers.add_parser(
+        "chat",
+        help="Ask grounded questions and optionally continue an in-memory conversation.",
+    )
+    chat_parser.add_argument(
+        "index_path",
+        type=Path,
+        help="Path to the validated embeddings JSONL index.",
+    )
+    chat_parser.add_argument(
+        "chunks_jsonl",
+        type=Path,
+        help="Path to the validated chunk JSONL source for the index.",
+    )
+    chat_parser.add_argument(
+        "question",
+        nargs="?",
+        default=None,
+        help="Optional single question; omit for interactive chat.",
+    )
+    chat_parser.add_argument(
+        "--conversation-id",
+        default=None,
+        help="Optional existing in-memory conversation identifier to continue.",
+    )
+    chat_parser.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="Number of ranked evidence chunks to retrieve.",
+    )
+    chat_parser.add_argument(
+        "--minimum-similarity",
+        type=float,
+        default=None,
+        help="Inclusive minimum cosine similarity in [-1.0, 1.0].",
+    )
+    chat_parser.add_argument(
+        "--max-evidence-count",
+        type=int,
+        default=None,
+        help="Absolute maximum number of evidence chunks for one query.",
+    )
     return parser
 
 
@@ -196,6 +249,9 @@ def run_cli(
     transport: HttpTransport | None = None,
     embedding_transport: EmbeddingHttpTransport | None = None,
     embedding_provider: EmbeddingProvider | None = None,
+    chat_transport: ChatHttpTransport | None = None,
+    chat_provider: ChatProvider | None = None,
+    conversation_store: ConversationStore | None = None,
     store: ModelSelectionStore | None = None,
     input_fn: Callable[[str], str] = input,
     output: TextIO = sys.stdout,
@@ -205,7 +261,7 @@ def run_cli(
 
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command not in {"models", "embeddings", "retrieval"}:
+    if args.command not in {"models", "embeddings", "retrieval", "chat"}:
         parser.print_help(output)
         return 0
 
@@ -264,6 +320,50 @@ def run_cli(
                 max_evidence_count=args.max_evidence_count,
             )
 
+        if args.command == "chat":
+            loaded = load_embedding_index(args.index_path, args.chunks_jsonl)
+            resolved_embedding = (
+                embedding_provider
+                if embedding_provider is not None
+                else OpenRouterEmbeddingProvider.from_selection(
+                    resolve_settings(),
+                    store=resolved_store,
+                    transport=embedding_transport,
+                )
+            )
+            resolved_chat = (
+                chat_provider
+                if chat_provider is not None
+                else OpenRouterChatProvider.from_selection(
+                    resolve_settings(),
+                    store=resolved_store,
+                    transport=chat_transport,
+                )
+            )
+            retrieval_config = build_retrieval_config(
+                top_k=args.top_k,
+                minimum_similarity=args.minimum_similarity,
+                max_evidence_count=args.max_evidence_count,
+            )
+            application = StudyAgentApplication(
+                index=loaded,
+                embedding_provider=resolved_embedding,
+                chat_provider=resolved_chat,
+                conversation_store=conversation_store,
+                retrieval_config=retrieval_config,
+            )
+            chat_commands = ChatCommands(
+                application=application,
+                output=output,
+                input_fn=input_fn,
+            )
+            if args.question is not None:
+                return chat_commands.ask_once(
+                    args.question,
+                    conversation_id=args.conversation_id,
+                )
+            return chat_commands.interactive(conversation_id=args.conversation_id)
+
         resolved_settings = resolve_settings()
         client = OpenRouterModelCatalogClient(
             resolved_settings.openrouter_base_url,
@@ -306,6 +406,9 @@ def run_cli(
             )
         return commands.show_current()
     except (
+        AnsweringError,
+        ChatError,
+        ConversationError,
         EmbeddingError,
         RetrievalError,
         ModelCatalogConfigurationError,

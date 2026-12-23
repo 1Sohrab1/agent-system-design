@@ -45,7 +45,7 @@ class RetrievalCommands:
             raise RetrievalConfigurationError(
                 "embedding provider is required for retrieval queries",
             )
-        config = _build_config(
+        config = build_retrieval_config(
             top_k=top_k,
             minimum_similarity=minimum_similarity,
             max_evidence_count=max_evidence_count,
@@ -91,7 +91,7 @@ class RetrievalCommands:
             self._write(evidence.text)
 
 
-def _build_config(
+def build_retrieval_config(
     *,
     top_k: int | None,
     minimum_similarity: float | None,
