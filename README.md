@@ -1,132 +1,100 @@
-# Persian Digital Design Tutor
+# Persian PDF AI Assistant
 
-A Python project intended to become a Persian educational assistant for
-Digital System Design. The planned system will answer questions using
-PDF-based retrieval-augmented generation (RAG), retrieve relevant source
-passages, and provide evidence-grounded answers.
+A minimal AI chatbot that answers specialized questions **in Persian (Farsi)** based on one fixed,
+digitally readable PDF. Built on Gemini Flash via the official `google-genai` SDK, with a Streamlit
+chat UI.
 
-## Current status
+## Architecture
 
-Phase 01 is complete. Phase 02 (PDF ingestion) is in progress: a typed
-single-page extraction module, controlled multi-page extraction, JSONL
-persistence, a deterministic text-cleaning layer, and a structure-aware text
-chunking layer are implemented.
+Deliberately simple — no agent frameworks, no RAG, no vector stores, no separate backend:
 
-The repository currently provides:
+- `app.py` — Streamlit entry point: session state, chat flow, cached upload, error states.
+- `assistant/` — small, fully typed modules:
+  - `config.py` — Pydantic settings from environment variables / `.env`
+  - `prompts.py` — strict system prompt, kept separate from application logic
+  - `document.py` — PDF validation and one-time upload to the Gemini Files API
+  - `gemini.py` — client creation, bounded history, request assembly, model calls
+  - `errors.py` — typed errors with Persian, user-safe messages
+  - `ui.py` + `style.css` — header/identity and minimal RTL styling
+- `data/document.pdf` — the fixed source document (gitignored; mounted read-only in Docker)
 
-- A `src`-layout Python package.
-- Centralized Pydantic settings for OpenRouter and Ollama.
-- A single-page PDF extraction module built on PyMuPDF.
-- Controlled multi-page extraction with page ranges, explicit page lists,
-  failure isolation, and resumable JSONL output.
-- A conservative text-cleaning layer with ligature and Persian character
-  normalization, repeated-footer detection, and warning reporting.
-- A deterministic, structure-aware chunking layer with character limits,
-  bounded prose overlap, running-header exclusion, and exact source
-  provenance.
-- Tests for configuration, extraction, cleaning, and chunking behavior.
-- Development tooling configuration.
+Runtime flow:
 
-Embeddings, vector storage, retrieval, RAG, agent loops, LLM providers, API
-endpoints, and UI are **not implemented yet**.
+1. On first run the PDF is validated and uploaded to the Gemini Files API **once**, then cached
+   with `st.cache_resource` and reused for every subsequent question.
+2. Each question sends: document reference + bounded conversation history (last 12 messages) +
+   the new question, with the system prompt as `system_instruction`.
+3. Conversation history lives in `st.session_state`, bounded to keep token usage in check.
 
-## Technology stack
+## Prerequisites
 
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) for dependency and environment management
-- Pydantic Settings for configuration
-- python-dotenv for `.env` support
-- pytest, Ruff, and mypy for testing and quality checks
-
-## Installation
-
-```bash
-uv sync
-```
-
-This creates a virtual environment and installs the runtime and development
-dependencies declared in `pyproject.toml`.
+- Python 3.13+ and [uv](https://docs.astral.sh/uv/)
+- A Google Gemini API key (<https://aistudio.google.com/apikey>)
+- Docker + Docker Compose (only for containerized execution)
 
 ## Environment configuration
 
-Create a local environment file from the template:
-
 ```bash
 cp .env.example .env
+# edit .env and set GEMINI_API_KEY to your real key
 ```
 
-Edit `.env` with local values. Do not commit `.env` or real credentials.
+| Variable                   | Default             | Purpose                                    |
+| -------------------------- | ------------------- | ------------------------------------------ |
+| `GEMINI_API_KEY`           | — (required)        | Google Gemini API key                      |
+| `GEMINI_MODEL`             | `gemini-3.8-flash`  | Gemini Flash model ID                      |
+| `PDF_PATH`                 | `data/document.pdf` | Path to the fixed source PDF               |
+| `STREAMLIT_SERVER_PORT`    | `8501`              | Port for local run and Docker host/container |
 
-Supported variables:
+`.env` is gitignored — never commit real credentials.
 
-| Variable | Purpose | Kind | Value |
-|---|---|---|---|
-| `OPENROUTER_API_KEY` | OpenRouter API key | Optional | No default; unset until configured |
-| `OPENROUTER_BASE_URL` | OpenRouter API base URL | Default | `https://openrouter.ai/api/v1` |
-| `OPENROUTER_EMBEDDING_MODEL` | OpenRouter embedding model | Optional | No default model selected; unset until configured |
-| `OLLAMA_BASE_URL` | Ollama server URL | Default | `http://localhost:11434` |
-| `OLLAMA_MODEL` | Ollama generation model | Optional | No default model selected; unset until configured |
-| `STUDY_AGENT_DATA_DIR` | Data root directory | Default | `data` |
+## PDF placement
 
-Default values are applied automatically when the variable is absent. Optional
-values have no default and remain unset; configure them explicitly after
-selecting the required credentials or models.
+Put the fixed source document at `data/document.pdf` (or point `PDF_PATH` elsewhere). The `data/`
+directory is gitignored except for `.gitkeep`; the PDF itself is never tracked. The app fails
+gracefully with a clear Persian error if the file is missing, empty, or not a valid PDF.
 
-The API key is optional at configuration load time; it is only required by
-features that actually call OpenRouter.
-
-## Tests and quality checks
+## Local installation and execution (uv)
 
 ```bash
-uv run ruff check src tests
-uv run ruff format --check src tests
-uv run mypy --strict src
-uv run pytest -q
+uv sync                             # reproducible install from uv.lock (runtime + dev tools)
+uv run --env-file .env streamlit run app.py
 ```
 
-## Project structure
+Then open <http://localhost:8501>. `--env-file` exports every variable, including
+`STREAMLIT_SERVER_PORT`, which Streamlit reads natively.
 
-```text
-.
-├── src/study_agent/
-│   ├── __init__.py
-│   ├── config/
-│   │   ├── __init__.py
-│   │   └── settings.py
-│   ├── cleaning/
-│   │   ├── __init__.py
-│   │   ├── errors.py
-│   │   ├── furniture.py
-│   │   ├── models.py
-│   │   ├── normalize.py
-│   │   └── pipeline.py
-│   ├── chunking/
-│   │   ├── __init__.py
-│   │   ├── errors.py
-│   │   ├── models.py
-│   │   ├── pipeline.py
-│   │   ├── splitter.py
-│   │   └── structure.py
-│   └── extraction/
-│       ├── __init__.py
-│       ├── errors.py
-│       ├── images.py
-│       ├── models.py
-│       ├── multipage.py
-│       ├── page.py
-│       ├── text.py
-│       └── vectors.py
-├── tests/
-├── data/
-│   ├── raw/
-│   ├── processed/
-│   └── indexes/
-├── docs/
-├── scripts/
-├── pyproject.toml
-├── .env.example
-└── AGENTS.md
+## Docker execution
+
+```bash
+cp .env.example .env                # set GEMINI_API_KEY
+docker compose up --build
 ```
 
-Generated data under `data/` is ignored by Git while the directory structure is
-kept.
+Notes:
+
+- `data/` is mounted **read-only**; neither the PDF nor any secret is baked into the image.
+- The container runs as a non-root user and carries a health check against `/_stcore/health`.
+- `STREAMLIT_SERVER_PORT` is used for both the host and the container port, so they never drift.
+
+## Development
+
+```bash
+uv sync                             # includes the dev group (ruff, mypy, pytest)
+uv run ruff format app.py assistant tests/assistant
+uv run ruff check app.py assistant tests/assistant
+uv run mypy                         # strict mode, configured in pyproject.toml
+uv run pytest                       # unit tests (tests/assistant)
+```
+
+## Troubleshooting
+
+| Symptom                                          | Cause / fix                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------ |
+| «پیکربندی نامعتبر است…»                          | `GEMINI_API_KEY` missing or blank — create `.env` from `.env.example` |
+| «فایل سند یافت نشد…»                            | PDF not at `data/document.pdf` (or wrong `PDF_PATH`)         |
+| «فایل سند یک PDF معتبر نیست…»                   | The file lacks a `%PDF-` header                              |
+| Gemini error 404                                 | `GEMINI_MODEL` is not a supported model ID                   |
+| Gemini error 429                                 | Rate limit — wait and retry                                  |
+| `address already in use`                         | Change `STREAMLIT_SERVER_PORT` in `.env`                     |
+| Persian text renders with boxes in the browser    | Install a Persian font on the host (e.g. Vazirmatn, Tahoma)  |
