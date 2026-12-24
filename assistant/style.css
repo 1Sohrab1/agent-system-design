@@ -1,6 +1,31 @@
+/*
+ * Ghostty theme — palette mirrors ~/.config/ghostty/config (Ghostty green),
+ * with the gold/amber accents from config/fastfetch/config.jsonc (dot-files).
+ * Base background/text colors live in .streamlit/config.toml; this file
+ * styles individual components on top of them.
+ */
+
+:root {
+  --gt-bg: #020603;
+  --gt-surface: #07100a;
+  --gt-surface-hover: #0b1a0e;
+  --gt-surface-active: #0c1d10;
+  --gt-fg: #b8e8bc;
+  --gt-muted: #729b78;
+  --gt-neon: #4ed66d;
+  --gt-neon-bright: #63ff82;
+  --gt-line: #174d25;
+  --gt-border: #28402c;
+  --gt-gold: #e5c76b;
+  --gt-amber: #d4893a;
+}
+
+/* ---------- RTL layout ---------- */
+
 .stApp {
   direction: rtl;
   font-family: Vazirmatn, "IRANSans", Tahoma, "Segoe UI", Arial, sans-serif;
+  background-color: var(--gt-bg);
 }
 
 code,
@@ -8,6 +33,7 @@ pre {
   direction: ltr;
   text-align: left;
   unicode-bidi: isolate;
+  font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 
 textarea {
@@ -15,6 +41,129 @@ textarea {
   text-align: right;
 }
 
-[data-testid="stChatMessage"] {
+/* ---------- Typography ---------- */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--gt-gold);
+}
+
+a {
+  color: var(--gt-neon);
+}
+
+[data-testid="stCaptionContainer"] {
+  color: var(--gt-muted);
+}
+
+/* Inline code chips; fenced blocks are re-styled further down. */
+[data-testid="stMarkdownContainer"] code {
+  color: var(--gt-neon);
+  background: var(--gt-surface);
+  border: 1px solid var(--gt-line);
+  border-radius: 4px;
+  padding: 0.05em 0.35em;
+}
+
+/* Fenced code blocks keep a plain foreground on the block chrome. */
+[data-testid="stMarkdownPre"] {
+  background: var(--gt-surface);
+  border: 1px solid var(--gt-line);
+  border-radius: 7px;
+  padding: 0.65rem 0.85rem;
+}
+
+[data-testid="stMarkdownPre"] code {
+  color: var(--gt-fg);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+/* ---------- Chat ---------- */
+
+div[data-testid="stChatMessage"] {
   margin-block: 0.35rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--gt-surface);
+  border: 1px solid var(--gt-border);
+  border-radius: 10px;
+}
+
+div[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+  background: var(--gt-surface-active);
+  border-color: rgba(78, 214, 109, 0.35);
+}
+
+div[data-testid="stChatMessageAvatarUser"] {
+  background: var(--gt-neon);
+  color: var(--gt-bg);
+}
+
+div[data-testid="stChatMessageAvatarAssistant"] {
+  background: var(--gt-amber);
+  color: var(--gt-bg);
+}
+
+div[data-testid="stChatInput"] {
+  background: var(--gt-surface);
+  border: 1px solid var(--gt-border);
+  border-radius: 10px;
+}
+
+div[data-testid="stChatInput"]:focus-within {
+  border-color: var(--gt-neon);
+}
+
+div[data-testid="stChatInput"] textarea {
+  background: transparent;
+  color: var(--gt-fg);
+}
+
+div[data-testid="stChatInput"] textarea::placeholder {
+  color: var(--gt-muted);
+}
+
+/* ---------- Controls ---------- */
+
+div[data-testid="stButton"] [data-testid^="stBaseButton-"],
+div[data-testid="stFormSubmitButton"] [data-testid^="stBaseButton-"] {
+  background: transparent;
+  border: 1px solid var(--gt-border);
+  border-radius: 7px;
+  color: var(--gt-fg);
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+div[data-testid="stButton"] [data-testid^="stBaseButton-"]:hover:not(:disabled),
+div[data-testid="stFormSubmitButton"] [data-testid^="stBaseButton-"]:hover:not(:disabled) {
+  background: var(--gt-surface-hover);
+  border-color: var(--gt-neon);
+  color: var(--gt-neon);
+}
+
+div[data-testid="stButton"] [data-testid="stBaseButton-primary"],
+div[data-testid="stFormSubmitButton"] [data-testid="stBaseButton-primary"] {
+  background: var(--gt-neon);
+  border-color: var(--gt-neon);
+  color: var(--gt-bg);
+}
+
+div[data-testid="stButton"] [data-testid="stBaseButton-primary"]:hover:not(:disabled),
+div[data-testid="stFormSubmitButton"] [data-testid="stBaseButton-primary"]:hover:not(:disabled) {
+  background: var(--gt-neon-bright);
+  border-color: var(--gt-neon-bright);
+  color: var(--gt-bg);
+}
+
+[data-testid="stSpinner"] {
+  color: var(--gt-muted);
 }

@@ -15,6 +15,7 @@ RUN uv sync --frozen --no-dev
 # Application code (no secrets, no PDF — both are mounted/ injected at runtime).
 COPY app.py ./
 COPY assistant/ ./assistant/
+COPY .streamlit/ ./
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

@@ -1,0 +1,8 @@
+# Ghostty palette — mirrors ~/.config/ghostty/config (dot-files).
+# Component-level styling lives in assistant/style.css.
+[theme]
+base = "dark"
+primaryColor = "#4ED66D"
+backgroundColor = "#020603"
+secondaryBackgroundColor = "#07100A"
+textColor = "#B8E8BC"
