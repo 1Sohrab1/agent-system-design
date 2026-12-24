@@ -1,11 +1,8 @@
-/* Minimal RTL support for the Persian chat UI — nothing beyond what RTL needs. */
-
 .stApp {
   direction: rtl;
   font-family: Vazirmatn, "IRANSans", Tahoma, "Segoe UI", Arial, sans-serif;
 }
 
-/* Code, URLs, and numeric fragments stay LTR inside RTL text */
 code,
 pre {
   direction: ltr;
@@ -13,13 +10,11 @@ pre {
   unicode-bidi: isolate;
 }
 
-/* Chat input follows Persian typing direction */
 textarea {
   direction: rtl;
   text-align: right;
 }
 
-/* Compact, consistent spacing between chat bubbles */
 [data-testid="stChatMessage"] {
   margin-block: 0.35rem;
 }
