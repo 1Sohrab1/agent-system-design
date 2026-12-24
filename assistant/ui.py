@@ -4,7 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
-ASSISTANT_TITLE = "دستیار سند PDF"
+ASSISTANT_TITLE = "🐱KITTY ASSISTANT🐱"
 RESET_LABEL = "پاک کردن گفتگو"
 
 _STYLE_PATH = Path(__file__).with_name("style.css")
