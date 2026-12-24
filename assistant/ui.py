@@ -11,8 +11,13 @@ _STYLE_PATH = Path(__file__).with_name("style.css")
 
 
 def inject_styles() -> None:
-    """Inject the minimal RTL stylesheet."""
-    st.markdown(_STYLE_PATH.read_text(encoding="utf-8"), unsafe_allow_html=True)
+    """Inject the Ghostty-themed RTL stylesheet as a <style> block.
+
+    The CSS must be wrapped in <style> tags: raw CSS passed to st.markdown is
+    parsed as plain text and rendered on the page instead of being applied.
+    """
+    css = _STYLE_PATH.read_text(encoding="utf-8")
+    st.markdown(f"<style>\n{css}\n</style>", unsafe_allow_html=True)
 
 
 def render_header(document_name: str) -> bool:
