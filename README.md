@@ -15,7 +15,8 @@ Deliberately simple — no agent frameworks, no RAG, no vector stores, no separa
   - `document.py` — PDF validation and text extraction
   - `openrouter.py` — client creation, bounded history, request assembly, model calls
   - `errors.py` — typed errors with Persian, user-safe messages
-  - `ui.py` + `style.css` — header/identity and minimal RTL styling
+  - `ui.py` + `style.css` — header/identity, RTL layout, and Ghostty theme styling
+- `.streamlit/config.toml` — Streamlit base theme colors (Ghostty palette)
 - `data/document.pdf` — the fixed source document (gitignored; mounted read-only in Docker)
 
 Runtime flow:
